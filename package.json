@@ -1,0 +1,14 @@
+{
+  "name": "accounthop",
+  "productName": "AccountHop",
+  "version": "2.0.0",
+  "description": "Switch between your own accounts in the ChatGPT desktop app without logging in again (unofficial)",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.1"
+  }
+}

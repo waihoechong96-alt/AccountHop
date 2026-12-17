@@ -1,0 +1,21 @@
+#!/bin/sh
+# 命令行切换户口：accounthop [序号|名字] [--yes] | --list | --doctor | --help
+E=""
+for d in /Applications "$HOME/Applications"; do
+  [ -x "$d/AccountHop.app/Contents/MacOS/AccountHop" ] && { E="$d/AccountHop.app/Contents/MacOS/AccountHop"; break; }
+done
+[ -n "$E" ] || { echo "没找到 AccountHop.app，请先安装。"; exit 1; }
+n=$#
+ro=""
+for a in "$@"; do
+  case "$a" in
+    --list|-l|--doctor|--help|-h) ro=1; set -- "$@" "$a" ;;
+    -*) set -- "$@" "$a" ;;
+    *) set -- "$@" "--target=$a" ;;  # Chromium 会打乱位置参数的顺序
+  esac
+done
+shift $n
+# 只读的命令在终端里输出结果；其他的交给切换器后台去做（它可能会常驻菜单栏，不能占着终端）
+if [ -n "$ro" ]; then exec "$E" --cli "$@" 2>/dev/null; fi
+nohup "$E" --cli "$@" >/dev/null 2>&1 &
+echo "已交给切换器处理（结果会弹出通知）。"
