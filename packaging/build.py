@@ -16,7 +16,7 @@ V = json.load(open(os.path.join(ROOT, 'node_modules/electron/package.json')))['v
 PKG = json.load(open(os.path.join(ROOT, 'package.json')))
 OUT = os.path.join(ROOT, 'dist')
 CHECKSUMS = json.load(open(os.path.join(ROOT, 'node_modules/electron/checksums.json')))
-APP_FILES = ['main.js', 'preload.js', 'index.html', 'codex-data.js', 'package.json', 'icon.png', 'platform']
+APP_FILES = ['main.js', 'preload.js', 'index.html', 'codex-data.js', 'i18n.js', 'package.json', 'icon.png', 'platform']
 LINUX_FILES = APP_FILES + ['open-chatgpt.sh', 'accounthop.sh', 'install-desktop.sh', 'accounthop.desktop', 'README.md', 'README.en.md', 'LICENSE']
 
 

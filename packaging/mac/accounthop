@@ -4,7 +4,7 @@ E=""
 for d in /Applications "$HOME/Applications"; do
   [ -x "$d/AccountHop.app/Contents/MacOS/AccountHop" ] && { E="$d/AccountHop.app/Contents/MacOS/AccountHop"; break; }
 done
-[ -n "$E" ] || { echo "没找到 AccountHop.app，请先安装。"; exit 1; }
+[ -n "$E" ] || { echo "没找到 AccountHop.app，请先安装。 / AccountHop.app not found; install it first."; exit 1; }
 n=$#
 ro=""
 for a in "$@"; do
@@ -18,4 +18,4 @@ shift $n
 # 只读的命令在终端里输出结果；其他的交给切换器后台去做（它可能会常驻菜单栏，不能占着终端）
 if [ -n "$ro" ]; then exec "$E" --cli "$@" 2>/dev/null; fi
 nohup "$E" --cli "$@" >/dev/null 2>&1 &
-echo "已交给切换器处理（结果会弹出通知）。"
+echo "已交给切换器处理（结果会弹出通知）。 / Handed over to AccountHop (the result appears as a notification)."

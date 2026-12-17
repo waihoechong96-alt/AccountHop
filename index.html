@@ -1541,6 +1541,19 @@
       </div>
 
       <div class="settings-section">
+        <div class="setting-row">
+          <div class="setting-text">
+            <div class="setting-title" data-no-tr>语言 / Language</div>
+          </div>
+          <div class="shortcut-controls" id="langSeg">
+            <button type="button" class="btn-sm" data-lang="auto">跟随系统</button>
+            <button type="button" class="btn-sm" data-lang="zh" data-no-tr>中文</button>
+            <button type="button" class="btn-sm" data-lang="en" data-no-tr>English</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section">
         <div class="shortcut-block">
           <div class="setting-text">
             <div class="setting-title">全局呼出快捷键</div>
@@ -1622,12 +1635,57 @@
     </div>
   </div>
 
+<script src="i18n.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
+
+  const { tr } = window.I18N;
+  // 静态文字（HTML 里写死的中文）：记住原文，换语言时按原文重新翻译；被代码改写过的就以新内容为准
+  const CJK = /[\u4e00-\u9fff]/;
+  const TR_ATTRS = ['title', 'aria-label', 'placeholder'];
+  const trMemo = new WeakMap();
+  function translateDom(root) {
+    const skip = (el) => !!el?.closest('[data-no-tr], script, style');
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (skip(n.parentElement)) continue;
+      let m = trMemo.get(n);
+      if (!m || n.nodeValue !== m.set) { if (!CJK.test(n.nodeValue)) continue; m = { orig: n.nodeValue }; }
+      const k = m.orig.trim();
+      m.set = m.orig.replace(k, tr(k));
+      n.nodeValue = m.set;
+      trMemo.set(n, m);
+    }
+    for (const el of root.querySelectorAll('[title], [aria-label], [placeholder]')) {
+      if (skip(el)) continue;
+      const mm = trMemo.get(el) || {};
+      for (const at of TR_ATTRS) {
+        const v = el.getAttribute(at);
+        if (v == null) continue;
+        let m = mm[at];
+        if (!m || v !== m.set) { if (!CJK.test(v)) continue; m = { orig: v }; }
+        m.set = tr(m.orig);
+        el.setAttribute(at, m.set);
+        mm[at] = m;
+      }
+      trMemo.set(el, mm);
+    }
+  }
+  // 界面语言跟主进程一致；变了就整页重新翻译
+  let appliedLang = null;
+  function applyLang(lang) {
+    if (lang === appliedLang) return false;
+    appliedLang = lang;
+    window.I18N.setLang(lang);
+    document.documentElement.lang = window.I18N.locale();
+    document.title = tr('户口切换 AccountHop');
+    translateDom(document.body);
+    return true;
+  }
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const FALLBACK_PALETTE = ['#10a37f', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899', '#06b6d4', '#f97316', '#84cc16'];
-  const DEFAULT_SETTINGS = { tray: false, notify: false, autostart: false, takeover: false, shortcut: '' };
+  const DEFAULT_SETTINGS = { tray: false, notify: false, autostart: false, takeover: false, shortcut: '', lang: 'auto' };
 
   let state = {
     accounts: [],
@@ -1758,10 +1816,11 @@
       trayActive: s.trayActive !== undefined ? !!s.trayActive : true,
       installHint: s.installHint || null,
       platform: s.platform || null,
+      lang: s.lang === 'en' ? 'en' : 'zh',
     };
   }
 
-  const nameOf = (id) => state.accounts.find((a) => a.id === id)?.name || '其他数据目录的实例';
+  const nameOf = (id) => state.accounts.find((a) => a.id === id)?.name || tr('其他数据目录的实例');
   const accountOf = (id) => state.accounts.find((a) => a.id === id) || null;
   const knownRunning = () => state.runningIds.filter((r) => r !== 'unknown');
   const isRunning = (id) => state.runningIds.includes(id);
@@ -1811,13 +1870,13 @@
   }
 
   function formatWindowLabel(min) {
-    if (min === 300) return '5 小时';
-    if (min === 10080) return '本周';
-    if (!min || min <= 0) return '额度';
-    if (min >= 1440 && min % 1440 === 0) return `${min / 1440} 天`;
-    if (min >= 60 && min % 60 === 0) return `${min / 60} 小时`;
-    if (min >= 60) return `${(min / 60).toFixed(1).replace(/\.0$/, '')} 小时`;
-    return `${min} 分钟`;
+    if (min === 300) return tr('5 小时');
+    if (min === 10080) return tr('本周');
+    if (!min || min <= 0) return tr('额度');
+    if (min >= 1440 && min % 1440 === 0) return tr('{n} 天', { n: min / 1440 });
+    if (min >= 60 && min % 60 === 0) return tr('{n} 小时', { n: min / 60 });
+    if (min >= 60) return tr('{n} 小时', { n: (min / 60).toFixed(1).replace(/\.0$/, '') });
+    return tr('{n} 分钟', { n: min });
   }
 
   function formatResetTime(ms, now = Date.now()) {
@@ -1834,24 +1893,24 @@
 
   function formatRecordedAgo(ms, now = Date.now()) {
     const sec = Math.max(0, Math.floor((now - ms) / 1000));
-    if (sec < 60) return '记录于 1 分钟内';
+    if (sec < 60) return tr('记录于 1 分钟内');
     const min = Math.floor(sec / 60);
-    if (min < 60) return `记录于 ${min} 分钟前`;
+    if (min < 60) return tr('记录于 {n} 分钟前', { n: min });
     const hr = Math.floor(min / 60);
-    if (hr < 24) return `记录于 ${hr} 小时前`;
-    return `记录于 ${Math.floor(hr / 24)} 天前`;
+    if (hr < 24) return tr('记录于 {n} 小时前', { n: hr });
+    return tr('记录于 {n} 天前', { n: Math.floor(hr / 24) });
   }
 
   function formatRelativeTime(ms, now = Date.now()) {
     if (!ms) return '';
     const sec = Math.max(0, Math.floor((now - ms) / 1000));
-    if (sec < 60) return '刚刚';
+    if (sec < 60) return tr('刚刚');
     const min = Math.floor(sec / 60);
-    if (min < 60) return `${min} 分钟前`;
+    if (min < 60) return tr('{n} 分钟前', { n: min });
     const hr = Math.floor(min / 60);
-    if (hr < 24) return `${hr} 小时前`;
+    if (hr < 24) return tr('{n} 小时前', { n: hr });
     const days = Math.floor(hr / 24);
-    if (days < 30) return `${days} 天前`;
+    if (days < 30) return tr('{n} 天前', { n: days });
     const d = new Date(ms);
     return `${d.getMonth() + 1}/${d.getDate()}`;
   }
@@ -1864,12 +1923,12 @@
   function formatTaskElapsedBadge(startedAt, now = Date.now()) {
     if (!startedAt) return '';
     const sec = Math.max(0, Math.floor((now - startedAt) / 1000));
-    if (sec < 60) return '<1 分钟';
+    if (sec < 60) return tr('<1 分钟');
     const min = Math.floor(sec / 60);
-    if (min < 60) return `${min} 分钟`;
+    if (min < 60) return tr('{n} 分钟', { n: min });
     const hr = Math.floor(min / 60);
     const rem = min % 60;
-    return rem ? `${hr}h${rem}m` : `${hr} 小时`;
+    return rem ? `${hr}h${rem}m` : `${hr}h`;
   }
 
   function formatTokens(n) {
@@ -1896,17 +1955,17 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'blocker-btn';
-        btn.append(makeIcon('focus', 11), document.createTextNode('调到前面'));
+        btn.append(makeIcon('focus', 11), document.createTextNode(tr('调到前面')));
         btn.onclick = async (e) => {
           e.stopPropagation();
           btn.disabled = true;
           try {
             const r = await window.api.focusBlocker(b.pid);
             if (!r?.ok && errTarget) {
-              errTarget.textContent = r?.error || '无法将该窗口调到前面';
+              errTarget.textContent = r?.error || tr('无法将该窗口调到前面');
             }
           } catch {
-            if (errTarget) errTarget.textContent = '无法将该窗口调到前面';
+            if (errTarget) errTarget.textContent = tr('无法将该窗口调到前面');
           } finally {
             btn.disabled = false;
           }
@@ -1930,12 +1989,12 @@
     bar.classList.toggle('stalled', !!t.stalled);
     const cnt = $('taskCount');
     if (t.count > 1) {
-      cnt.textContent = `${t.count} 个任务`;
+      cnt.textContent = tr('{n} 个任务', { n: t.count });
       cnt.style.display = 'inline';
     } else {
       cnt.style.display = 'none';
     }
-    const titleText = t.title ? `Codex · ${t.title}` : 'Codex 正在执行任务';
+    const titleText = t.title ? `Codex · ${t.title}` : tr('Codex 正在执行任务');
     $('taskTitle').textContent = titleText;
     $('taskTitle').title = t.project ? `${titleText} (${t.project})` : titleText;
     $('taskStalled').style.display = t.stalled ? 'inline' : 'none';
@@ -1966,7 +2025,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'q-banner-cancel';
-      btn.textContent = '取消排队';
+      btn.textContent = tr('取消排队');
       btn.onclick = async () => {
         btn.disabled = true;
         if (typeof window.api?.cancelQueue === 'function') {
@@ -1980,9 +2039,9 @@
     if (txtEl) {
       if (q.stage === 'cooldown') {
         const secs = q.quietUntil ? Math.max(0, Math.ceil((q.quietUntil - now) / 1000)) : 5;
-        txtEl.textContent = `任务已结束，${secs} 秒后切换到「${nameOf(q.id)}」`;
+        txtEl.textContent = tr('任务已结束，{s} 秒后切换到「{name}」', { s: secs, name: nameOf(q.id) });
       } else {
-        txtEl.textContent = `等 Codex 任务完成后切换到「${nameOf(q.id)}」`;
+        txtEl.textContent = tr('等 Codex 任务完成后切换到「{name}」', { name: nameOf(q.id) });
       }
     }
   }
@@ -2006,16 +2065,16 @@
 
     if (!state.installed) {
       b.classList.add('error');
-      b.textContent = state.installHint || '未检测到 ChatGPT 桌面版，请先安装。安装后会自动检测。';
+      b.textContent = state.installHint || tr('未检测到 ChatGPT 桌面版，请先安装。安装后会自动检测。');
     } else if (timeoutInfo) {
       b.classList.add('warn');
-      b.append(`「${nameOf(timeoutInfo.from)}」10 秒内没有退出，可能有未完成的任务。`);
+      b.append(tr('「{name}」10 秒内没有退出，可能有未完成的任务。', { name: nameOf(timeoutInfo.from) }));
       const act = document.createElement('div');
       act.className = 'actions';
       const forceBtn = document.createElement('button');
       forceBtn.type = 'button';
       forceBtn.className = 'primary';
-      forceBtn.textContent = '强制结束并继续';
+      forceBtn.textContent = tr('强制结束并继续');
       forceBtn.onclick = () => {
         const t = timeoutInfo;
         timeoutInfo = null;
@@ -2023,7 +2082,7 @@
       };
       const cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
-      cancelBtn.textContent = '取消';
+      cancelBtn.textContent = tr('取消');
       cancelBtn.onclick = () => { timeoutInfo = null; setBanner(true); };
       act.append(forceBtn, cancelBtn);
       b.append(act);
@@ -2037,8 +2096,8 @@
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'banner-close';
-      closeBtn.title = '关闭提示';
-      closeBtn.setAttribute('aria-label', '关闭提示');
+      closeBtn.title = tr('关闭提示');
+      closeBtn.setAttribute('aria-label', tr('关闭提示'));
       closeBtn.appendChild(makeIcon('close', 13));
       closeBtn.onclick = () => { errorMsg = null; errorBlockers = null; setBanner(true); };
       head.append(msg, closeBtn);
@@ -2053,7 +2112,7 @@
       b.textContent = state.warning;
     } else if (multiCount > 1) {
       b.classList.add('warn');
-      b.textContent = `同时有 ${multiCount} 个 ChatGPT 实例在运行，点击任一户口会只保留那一个。`;
+      b.textContent = tr('同时有 {n} 个 ChatGPT 实例在运行，点击任一户口会只保留那一个。', { n: multiCount });
     }
   }
 
@@ -2061,17 +2120,17 @@
   function statusOf(a, op) {
     if (op) {
       if ((op.stage === 'stopping' || op.stage === 'removing') && a.id === op.from) {
-        return ['busy', op.stage === 'removing' ? '正在删除…' : '正在关闭…'];
+        return ['busy', op.stage === 'removing' ? tr('正在删除…') : tr('正在关闭…')];
       }
-      if (op.stage === 'stopping' && a.id === op.to) return ['busy', '等待切换…'];
-      if ((op.stage === 'starting' || op.stage === 'waiting') && a.id === op.to) return ['busy', '正在启动…'];
+      if (op.stage === 'stopping' && a.id === op.to) return ['busy', tr('等待切换…')];
+      if ((op.stage === 'starting' || op.stage === 'waiting') && a.id === op.to) return ['busy', tr('正在启动…')];
     }
     if (isRunning(a.id)) {
-      return ['running', a.loggedIn === false ? '运行中 · 还没登录' : '运行中'];
+      return ['running', a.loggedIn === false ? tr('运行中 · 还没登录') : tr('运行中')];
     }
-    if (state.queue && state.queue.id === a.id) return ['queued', '排队等待切换'];
-    if (a.loggedIn === false) return ['unlogged', '还没登录'];
-    return ['', a.id === state.lastId ? '上次使用 · 点击打开' : '点击切换'];
+    if (state.queue && state.queue.id === a.id) return ['queued', tr('排队等待切换')];
+    if (a.loggedIn === false) return ['unlogged', tr('还没登录')];
+    return ['', a.id === state.lastId ? tr('上次使用 · 点击打开') : tr('点击切换')];
   }
 
   function patchQuotaArea(li, a, now) {
@@ -2091,7 +2150,7 @@
       if (expired) {
         fill.style.width = '0%';
         fill.className = 'q-fill';
-        meta.textContent = '应该已重置';
+        meta.textContent = tr('应该已重置');
         meta.className = 'q-meta num reset';
       } else {
         const pct = Math.max(0, Math.min(100, Math.round(w.used ?? 0)));
@@ -2160,7 +2219,7 @@
     if (a.id === 'default') {
       const dTag = document.createElement('span');
       dTag.className = 'tag tag-default';
-      dTag.textContent = '默认';
+      dTag.textContent = tr('默认');
       nameRow.appendChild(dTag);
     }
 
@@ -2183,8 +2242,8 @@
     const ren = document.createElement('button');
     ren.type = 'button';
     ren.className = 'ren';
-    ren.title = '重命名';
-    ren.setAttribute('aria-label', '重命名');
+    ren.title = tr('重命名');
+    ren.setAttribute('aria-label', tr('重命名'));
     ren.appendChild(makeIcon('edit', 14));
     ren.onclick = (e) => { e.stopPropagation(); openModal({ kind: 'rename', a }); };
     actions.appendChild(ren);
@@ -2193,8 +2252,8 @@
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'del';
-      del.title = '删除户口';
-      del.setAttribute('aria-label', '删除户口');
+      del.title = tr('删除户口');
+      del.setAttribute('aria-label', tr('删除户口'));
       del.appendChild(makeIcon('trash', 14));
       del.onclick = (e) => { e.stopPropagation(); openModal({ kind: 'remove', a }); };
       actions.appendChild(del);
@@ -2237,7 +2296,7 @@
       const idle = document.createElement('div');
       idle.className = 'idle-warn';
       const days = a.idleDays ?? state.idleDaysLimit ?? 14;
-      idle.append(makeIcon('clock', 12), document.createTextNode(`已 ${days} 天没用 · 建议切过去一次`));
+      idle.append(makeIcon('clock', 12), document.createTextNode(tr('已 {n} 天没用 · 建议切过去一次', { n: days })));
       li.appendChild(idle);
     }
 
@@ -2248,9 +2307,9 @@
   function updateFooter() {
     const sc = state.settings?.shortcut;
     $('footer').textContent = sc
-      ? `${MOD}1–9 切换 · ${MOD}R 重启 · ${sc} 呼出`
-      : `${MOD}1–9 切换 · ${MOD}R 重启`;
-    $('restart').title = `重启当前户口 (${MOD}R)`;
+      ? tr('{mod}1–9 切换 · {mod}R 重启 · {sc} 呼出', { mod: MOD, sc })
+      : tr('{mod}1–9 切换 · {mod}R 重启', { mod: MOD });
+    $('restart').title = tr('重启当前户口 ({mod}R)', { mod: MOD });
   }
 
   function render(force = false) {
@@ -2263,13 +2322,13 @@
     $('restart').disabled = busy || !state.installed || !(running[0] || state.lastId);
     $('add').querySelector('button').disabled = busy;
 
-    if (op?.stage === 'stopping') $('summary').textContent = `正在关闭「${nameOf(op.from)}」…`;
-    else if (op?.stage === 'removing') $('summary').textContent = `正在删除「${nameOf(op.from)}」…`;
-    else if (op) $('summary').textContent = `正在启动「${nameOf(op.to)}」…`;
-    else if (state.runningIds.length > 1) $('summary').textContent = `${state.runningIds.length} 个实例在运行`;
-    else if (running.length) $('summary').textContent = `运行中 · ${nameOf(running[0])}`;
-    else if (state.runningIds.length) $('summary').textContent = '运行中 · 其他数据目录';
-    else $('summary').textContent = '未运行';
+    if (op?.stage === 'stopping') $('summary').textContent = tr('正在关闭「{name}」…', { name: nameOf(op.from) });
+    else if (op?.stage === 'removing') $('summary').textContent = tr('正在删除「{name}」…', { name: nameOf(op.from) });
+    else if (op) $('summary').textContent = tr('正在启动「{name}」…', { name: nameOf(op.to) });
+    else if (state.runningIds.length > 1) $('summary').textContent = tr('{n} 个实例在运行', { n: state.runningIds.length });
+    else if (running.length) $('summary').textContent = tr('运行中 · {name}', { name: nameOf(running[0]) });
+    else if (state.runningIds.length) $('summary').textContent = tr('运行中 · 其他数据目录');
+    else $('summary').textContent = tr('未运行');
 
     updateTaskBar(now);
     updateQueueBanner(force, now);
@@ -2303,7 +2362,7 @@
         ...state.accounts.map((a, i) => buildAccountItem(a, i, op, busy, now))
       );
       $('guide').textContent = state.accounts.length === 1
-        ? '在下方输入名称添加独立户口，新户口首次打开时需要登录一次，之后切换无需重新登录。'
+        ? tr('在下方输入名称添加独立户口，新户口首次打开时需要登录一次，之后切换无需重新登录。')
         : '';
     } else {
       patchListDynamic(now);
@@ -2325,7 +2384,9 @@
           if (!s) continue;
           state = normalizeState(s);
           if (timeoutInfo && !state.hasProcs) timeoutInfo = null;
-          render();
+          const langChanged = applyLang(state.lang);
+          if (langChanged) { updateFooter(); syncSettingsView(); }
+          render(langChanged);
           syncOpenModal();
         } catch {
           // Ignore transient IPC errors; next poll will recover
@@ -2357,10 +2418,10 @@
       if (a) {
         openModal({ kind: 'switch', a, fresh: false, task: r.task, opts });
       } else {
-        errorMsg = `Codex 正在执行「${r.task.title || '未命名任务'}」，切换已取消。`;
+        errorMsg = tr('Codex 正在执行「{title}」，切换已取消。', { title: r.task.title || tr('未命名任务') });
       }
     } else {
-      errorMsg = r.error || '切换失败';
+      errorMsg = r.error || tr('切换失败');
       errorBlockers = Array.isArray(r.blockers) && r.blockers.length ? r.blockers : null;
     }
   }
@@ -2375,7 +2436,7 @@
     try {
       r = await window.api.switchTo(id, opts);
     } catch (err) {
-      r = { ok: false, error: err?.message || '切换失败' };
+      r = { ok: false, error: err?.message || tr('切换失败') };
     }
     phase = null;
     state.operation = null;
@@ -2451,23 +2512,23 @@
     if (task) {
       box.classList.add('show');
       const mins = formatElapsedMin(task.startedAt, now);
-      const title = task.title || '未命名任务';
+      const title = task.title || tr('未命名任务');
       const main = document.createElement('div');
       main.id = 'mTaskMain';
-      main.textContent = `Codex 正在执行「${title}」（已运行 ${mins} 分钟），现在切换会中断它。`;
+      main.textContent = tr('Codex 正在执行「{title}」（已运行 {n} 分钟），现在切换会中断它。', { title, n: mins });
       box.appendChild(main);
       if (task.count > 1 || task.stalled) {
         const sub = document.createElement('div');
         sub.className = 'modal-alert-sub';
         const parts = [];
-        if (task.count > 1) parts.push(`共有 ${task.count} 个进行中的任务`);
-        if (task.stalled) parts.push('较长时间无输出，可能在等你确认');
+        if (task.count > 1) parts.push(tr('共有 {n} 个进行中的任务', { n: task.count }));
+        if (task.stalled) parts.push(tr('较长时间无输出，可能在等你确认'));
         sub.textContent = parts.join(' · ');
         box.appendChild(sub);
       }
     } else if (unknown) {
       box.classList.add('show');
-      box.textContent = '无法确定 Codex 是否在执行任务';
+      box.textContent = tr('无法确定 Codex 是否在执行任务');
     } else {
       box.classList.remove('show');
     }
@@ -2487,7 +2548,7 @@
     }
     box.classList.add('show');
     const hdr = document.createElement('div');
-    hdr.textContent = '以下外部进程正在占用 Codex 登录，需先关闭才能切换：';
+    hdr.textContent = tr('以下外部进程正在占用 Codex 登录，需先关闭才能切换：');
     box.append(hdr, buildBlockerList(blockers, $('mErr')));
   }
 
@@ -2505,7 +2566,7 @@
       btn.type = 'button';
       btn.className = 'swatch' + (c === selected ? ' selected' : '');
       btn.style.background = c;
-      btn.setAttribute('aria-label', `颜色 ${c}`);
+      btn.setAttribute('aria-label', tr('颜色 {c}', { c }));
       btn.setAttribute('aria-pressed', c === selected ? 'true' : 'false');
       if (c === selected) btn.appendChild(makeIcon('check', 12));
       btn.onclick = () => {
@@ -2527,17 +2588,17 @@
 
     const text = {
       switch: (others.length
-        ? `会先关闭正在运行的「${others.join('」「')}」（它的 ChatGPT 窗口会关掉），再打开这个户口。`
-        : '将打开 ChatGPT 并使用这个户口。')
-        + (modal.fresh ? '新户口第一次打开需要登录一次。' : ''),
+        ? tr('会先关闭正在运行的「{names}」（它的 ChatGPT 窗口会关掉），再打开这个户口。', { names: others.join(tr('」「')) })
+        : tr('将打开 ChatGPT 并使用这个户口。'))
+        + (modal.fresh ? tr('新户口第一次打开需要登录一次。') : ''),
       rename: '',
-      remove: '将永久删除该户口在本机的登录和它自己的 ChatGPT 窗口数据，无法恢复。共用的对话记录不受影响。',
+      remove: tr('将永久删除该户口在本机的登录和它自己的 ChatGPT 窗口数据，无法恢复。共用的对话记录不受影响。'),
     }[kind];
 
     $('mTitle').textContent = {
-      switch: `切换到「${a.name}」？`,
-      rename: `重命名「${a.name}」`,
-      remove: `删除户口「${a.name}」？`,
+      switch: tr('切换到「{name}」？', { name: a.name }),
+      rename: tr('重命名「{name}」', { name: a.name }),
+      remove: tr('删除户口「{name}」？', { name: a.name }),
     }[kind];
     $('mText').textContent = text;
     $('mText').style.display = text ? 'block' : 'none';
@@ -2558,11 +2619,11 @@
       if (kind === 'rename') {
         modal.selectedColor = state.palette ? (a.color || state.palette[0]) : undefined;
         renderColorSwatches(modal.selectedColor);
-        $('mOk').textContent = '保存';
+        $('mOk').textContent = tr('保存');
         $('mOk').className = 'primary';
       } else {
         $('mColors').classList.remove('show');
-        $('mOk').textContent = '确认删除';
+        $('mOk').textContent = tr('确认删除');
         $('mOk').className = 'danger';
       }
     }
@@ -2581,7 +2642,7 @@
   function setModalTask(task) {
     modal.activeTask = task;
     renderModalTaskBox(task, !task && state.taskUnknown);
-    $('mOk').textContent = task ? '跑完再切' : '切换';
+    $('mOk').textContent = task ? tr('跑完再切') : tr('切换');
     $('mOk').className = 'primary';
     $('mInterrupt').style.display = task ? 'inline-flex' : 'none';
   }
@@ -2596,7 +2657,7 @@
       const el = $('mTaskMain');
       if (el) {
         const mins = formatElapsedMin(t.startedAt, now);
-        el.textContent = `Codex 正在执行「${t.title || '未命名任务'}」（已运行 ${mins} 分钟），现在切换会中断它。`;
+        el.textContent = tr('Codex 正在执行「{title}」（已运行 {n} 分钟），现在切换会中断它。', { title: t.title || tr('未命名任务'), n: mins });
       }
     }
     renderModalBlockers(modal.a, false);
@@ -2637,7 +2698,7 @@
       if (m.activeTask) {
         if (typeof window.api?.queueSwitch === 'function') {
           const r = await window.api.queueSwitch(m.a.id);
-          if (!r?.ok) errorMsg = r?.error || '排队失败';
+          if (!r?.ok) errorMsg = r?.error || tr('排队失败');
           else { errorMsg = null; errorBlockers = null; }
           await refresh();
           render(true);
@@ -2658,7 +2719,7 @@
     try {
       r = await window.api.remove(a.id);
     } catch (err) {
-      r = { ok: false, error: err?.message || '删除失败' };
+      r = { ok: false, error: err?.message || tr('删除失败') };
     }
     phase = null;
     if (!r.ok) errorMsg = r.error;
@@ -2671,7 +2732,7 @@
     e.preventDefault();
     if (isBusy()) return;
     const name = $('name').value.trim();
-    if (!name) { $('addErr').textContent = '请输入户口名称'; return; }
+    if (!name) { $('addErr').textContent = tr('请输入户口名称'); return; }
     const r = await window.api.add(name);
     if (!r.ok) { $('addErr').textContent = r.error; return; }
     $('addErr').textContent = '';
@@ -2740,7 +2801,7 @@
       box.replaceChildren();
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = '当前版本暂不支持对话搜索';
+      empty.textContent = tr('当前版本暂不支持对话搜索');
       box.appendChild(empty);
       return;
     }
@@ -2750,7 +2811,7 @@
       renderSearchResults(Array.isArray(items) ? items : [], q);
     } catch {
       if (seq !== searchSeq) return;
-      showSearchError('读取对话记录失败');
+      showSearchError(tr('读取对话记录失败'));
     }
   }
 
@@ -2760,7 +2821,7 @@
     if (!items.length) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = q.trim() ? '没有找到匹配的对话' : '暂无对话记录';
+      empty.textContent = q.trim() ? tr('没有找到匹配的对话') : tr('暂无对话记录');
       box.appendChild(empty);
       return;
     }
@@ -2771,7 +2832,7 @@
 
       const title = document.createElement('div');
       title.className = 'thread-title';
-      title.textContent = item.title || '无标题对话';
+      title.textContent = item.title || tr('无标题对话');
       title.title = title.textContent;
 
       const meta = document.createElement('div');
@@ -2785,7 +2846,7 @@
       dot.className = 'acc-dot';
       dot.style.background = acc ? colorOf(acc, accIdx) : '#6b7280';
       const accName = document.createElement('span');
-      accName.textContent = acc ? acc.name : '其他账号';
+      accName.textContent = acc ? acc.name : tr('其他账号');
       accName.title = accName.textContent;
       accPill.append(dot, accName);
       meta.appendChild(accPill);
@@ -2817,7 +2878,7 @@
       const relayBtn = document.createElement('button');
       relayBtn.type = 'button';
       relayBtn.className = 'btn-sm';
-      relayBtn.append(makeIcon('relay', 12), document.createTextNode('接力'));
+      relayBtn.append(makeIcon('relay', 12), document.createTextNode(tr('接力')));
       relayBtn.onclick = () => openRelayPreview(item.id, relayBtn);
       actions.appendChild(relayBtn);
 
@@ -2825,7 +2886,7 @@
         const swBtn = document.createElement('button');
         swBtn.type = 'button';
         swBtn.className = 'btn-sm accent';
-        swBtn.append(makeIcon('switchAcc', 12), document.createTextNode('切到这个户口'));
+        swBtn.append(makeIcon('switchAcc', 12), document.createTextNode(tr('切到这个户口')));
         swBtn.onclick = () => {
           closePanel();
           requestSwitch(acc);
@@ -2859,21 +2920,21 @@
       if (typeof window.api?.relayText === 'function') {
         const r = await window.api.relayText(threadId);
         if (!r?.ok) {
-          showSearchError(r?.error || '无法生成接力内容');
+          showSearchError(r?.error || tr('无法生成接力内容'));
           return;
         }
         const text = r.text || '';
         $('relayText').value = text;
-        $('relayChars').textContent = `${text.length} 字`;
+        $('relayChars').textContent = tr('{n} 字', { n: text.length });
         resetCopyButton();
         $('relayOverlay').classList.add('open');
         $('relayCopy').focus();
       } else if (typeof window.api?.copyRelay === 'function') {
         const r = await window.api.copyRelay(threadId);
-        if (!r?.ok) showSearchError(r?.error || '复制接力内容失败');
+        if (!r?.ok) showSearchError(r?.error || tr('复制接力内容失败'));
       }
     } catch {
-      showSearchError('生成接力内容失败');
+      showSearchError(tr('生成接力内容失败'));
     } finally {
       triggerBtn.disabled = false;
     }
@@ -2881,7 +2942,7 @@
 
   function resetCopyButton() {
     clearTimeout(copyResetTimer);
-    $('relayCopy').textContent = '复制内容';
+    $('relayCopy').textContent = tr('复制内容');
   }
 
   function closeRelayOverlay() {
@@ -2899,7 +2960,7 @@
       } else if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
       }
-      $('relayCopy').replaceChildren(makeIcon('check', 13), document.createTextNode('已复制'));
+      $('relayCopy').replaceChildren(makeIcon('check', 13), document.createTextNode(tr('已复制')));
       clearTimeout(copyResetTimer);
       copyResetTimer = setTimeout(resetCopyButton, 1800);
     } catch {
@@ -2916,13 +2977,13 @@
     if (typeof window.api?.stats !== 'function') {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = '当前版本暂不支持用量统计';
+      empty.textContent = tr('当前版本暂不支持用量统计');
       listEl.appendChild(empty);
       return;
     }
     const loading = document.createElement('div');
     loading.className = 'empty-state';
-    loading.textContent = '正在统计…';
+    loading.textContent = tr('正在统计…');
     listEl.appendChild(loading);
     try {
       const data = await window.api.stats();
@@ -2931,7 +2992,7 @@
       listEl.replaceChildren();
       const err = document.createElement('div');
       err.className = 'empty-state';
-      err.textContent = '读取用量统计失败';
+      err.textContent = tr('读取用量统计失败');
       listEl.appendChild(err);
     }
   }
@@ -2945,7 +3006,7 @@
     if (!projects.length) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = '最近 7 天没有对话用量记录';
+      empty.textContent = tr('最近 7 天没有对话用量记录');
       listEl.appendChild(empty);
       return;
     }
@@ -2969,8 +3030,8 @@
       return idx >= 0 ? colorOf(state.accounts[idx], idx) : '#6b7280';
     };
     const labelByKey = (k) => {
-      if (k === 'other') return '其他账号';
-      return accountOf(k)?.name || '其他账号';
+      if (k === 'other') return tr('其他账号');
+      return accountOf(k)?.name || tr('其他账号');
     };
 
     for (const k of orderedKeys) {
@@ -2994,7 +3055,7 @@
       head.className = 'stat-head';
       const proj = document.createElement('div');
       proj.className = 'stat-proj';
-      proj.textContent = p.name || p.cwd || '未知项目';
+      proj.textContent = p.name || p.cwd || tr('未知项目');
       proj.title = p.cwd || proj.textContent;
       const tot = document.createElement('div');
       tot.className = 'stat-total num';
@@ -3043,29 +3104,31 @@
       if (!input.disabled) input.checked = !!s[key];
     }
     const pf = state.platform || {};
-    const where = pf.trayLabel || '顶栏';
-    $('trayTitle').textContent = `关闭窗口时留在${where}`;
-    $('trayDesc').textContent = `关闭窗口时收到${where}的图标里，随时快速切换`;
-    $('autostartTitle').textContent = `开机自动启动（在${where}）`;
-    $('autostartDesc').textContent = `登录后自动在后台启动切换器，搭配${where}图标使用`;
+    const where = pf.trayLabel || tr('顶栏');
+    $('trayTitle').textContent = tr('关闭窗口时留在{where}', { where });
+    $('trayDesc').textContent = tr('关闭窗口时收到{where}的图标里，随时快速切换', { where });
+    $('autostartTitle').textContent = tr('开机自动启动（在{where}）', { where });
+    $('autostartDesc').textContent = tr('登录后自动在后台启动切换器，搭配{where}图标使用', { where });
+    $('shortcutClear').textContent = tr('关闭|关掉快捷键');
+    for (const b of document.querySelectorAll('#langSeg button')) b.classList.toggle('accent', b.dataset.lang === (s.lang || 'auto'));
     $('takeoverRow').style.display = pf.caps && !pf.caps.takeover ? 'none' : '';
     $('cliCard').style.display = pf.caps && !pf.caps.cli ? 'none' : '';
-    $('trayHint').textContent = pf.trayHint || '托盘图标显示不出来。';
+    $('trayHint').textContent = pf.trayHint || tr('托盘图标显示不出来。');
     $('trayHint').style.display = s.tray && state.trayActive === false ? 'block' : 'none';
 
     const valEl = $('shortcutVal');
     if (recordingShortcut) {
-      valEl.textContent = '请按下组合键…（Esc 取消）';
+      valEl.textContent = tr('请按下组合键…（Esc 取消）');
       valEl.className = 'shortcut-val recording';
-      $('shortcutRecord').textContent = '取消';
+      $('shortcutRecord').textContent = tr('取消');
     } else if (s.shortcut) {
       valEl.textContent = s.shortcut;
       valEl.className = 'shortcut-val';
-      $('shortcutRecord').textContent = '更改';
+      $('shortcutRecord').textContent = tr('更改');
     } else {
-      valEl.textContent = '已关闭';
+      valEl.textContent = tr('已关闭');
       valEl.className = 'shortcut-val empty';
-      $('shortcutRecord').textContent = '更改';
+      $('shortcutRecord').textContent = tr('更改');
     }
     $('shortcutClear').disabled = recordingShortcut || !s.shortcut;
 
@@ -3087,12 +3150,12 @@
         if (r?.settings) state.settings = { ...DEFAULT_SETTINGS, ...r.settings };
         if (r && 'shortcutError' in r) state.shortcutError = r.shortcutError || null;
         if (!r?.ok) {
-          $('settingsErr').textContent = r?.error || '保存设置失败';
+          $('settingsErr').textContent = r?.error || tr('保存设置失败');
           $('settingsErr').classList.add('show');
           input.checked = Boolean(r?.settings ? r.settings[key] : !desired);
         }
       } catch (err) {
-        $('settingsErr').textContent = err?.message || '保存设置失败';
+        $('settingsErr').textContent = err?.message || tr('保存设置失败');
         $('settingsErr').classList.add('show');
         input.checked = !desired;
       } finally {
@@ -3100,6 +3163,27 @@
         updateFooter();
         syncSettingsView();
       }
+    };
+  }
+
+  for (const b of document.querySelectorAll('#langSeg button')) {
+    b.onclick = async () => {
+      if (typeof window.api?.setSetting !== 'function') return;
+      $('settingsErr').classList.remove('show');
+      try {
+        const r = await window.api.setSetting('lang', b.dataset.lang);
+        if (r?.settings) state.settings = { ...DEFAULT_SETTINGS, ...r.settings };
+        if (!r?.ok) {
+          $('settingsErr').textContent = r?.error || tr('保存设置失败');
+          $('settingsErr').classList.add('show');
+        }
+        // 户口名、顶栏叫法等是主进程按语言给的：换了语言要重新取一次状态
+        if (r?.lang && applyLang(r.lang)) { await refresh(); updateFooter(); render(true); }
+      } catch (err) {
+        $('settingsErr').textContent = err?.message || tr('保存设置失败');
+        $('settingsErr').classList.add('show');
+      }
+      syncSettingsView();
     };
   }
 
@@ -3122,7 +3206,7 @@
         $('settingsErr').classList.add('show');
       }
     } catch (err) {
-      $('settingsErr').textContent = err?.message || '保存快捷键失败';
+      $('settingsErr').textContent = err?.message || tr('保存快捷键失败');
       $('settingsErr').classList.add('show');
     }
     updateFooter();
@@ -3145,11 +3229,11 @@
     try {
       const text = await window.api.doctor();
       await window.api.copyText(text);
-      $('doctorCopy').textContent = '已复制';
+      $('doctorCopy').textContent = tr('已复制');
     } catch {
-      $('doctorCopy').textContent = '失败';
+      $('doctorCopy').textContent = tr('失败');
     }
-    setTimeout(() => { $('doctorCopy').textContent = '复制'; }, 2000);
+    setTimeout(() => { $('doctorCopy').textContent = tr('复制'); }, 2000);
   };
 
   $('shortcutClear').onclick = () => {
@@ -3198,7 +3282,7 @@
     if (e.shiftKey) mods.push('Shift');
     if (e.metaKey) mods.push(IS_MAC ? 'Command' : 'Super');
     if (!mods.length) {
-      return { error: IS_MAC ? '请至少包含一个修饰键（⌘ / ⌥ / ⌃ / ⇧）' : '请至少包含一个修饰键（Ctrl / Alt / Shift / Win）' };
+      return { error: IS_MAC ? tr('请至少包含一个修饰键（⌘ / ⌥ / ⌃ / ⇧）') : tr('请至少包含一个修饰键（Ctrl / Alt / Shift / Win）') };
     }
     let key = null;
     let m;
@@ -3206,7 +3290,7 @@
     else if ((m = /^Digit([0-9])$/.exec(e.code))) key = m[1];
     else if ((m = /^F([1-9]|1[0-9]|2[0-4])$/.exec(e.code))) key = 'F' + m[1];
     else if (CODE_TO_ACCEL[e.code]) key = CODE_TO_ACCEL[e.code];
-    if (!key) return { error: '不支持该按键，请换一个组合键' };
+    if (!key) return { error: tr('不支持该按键，请换一个组合键') };
     return { accelerator: [...mods, key].join('+') };
   }
 

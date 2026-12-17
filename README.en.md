@@ -2,7 +2,7 @@
 
 [中文](README.md)
 
-Switch between **your own** accounts in the **ChatGPT desktop app** (with Codex) in one click, without logging out and back in. Works on Ubuntu, macOS (Apple silicon / Intel) and Windows 10/11. The interface is in Chinese.
+Switch between **your own** accounts in the **ChatGPT desktop app** (with Codex) in one click, without logging out and back in. Works on Ubuntu, macOS (Apple silicon / Intel) and Windows 10/11. The interface is in English and Chinese: it follows your system language, and you can change it in Settings → 语言 / Language.
 
 > **Unofficial.** This project is not affiliated with, endorsed by or supported by OpenAI. ChatGPT and Codex are trademarks of OpenAI and are used here only to say which software this tool works with.
 > Use it only for **your own** accounts and follow OpenAI's terms of use (no account sharing, no getting around usage limits).

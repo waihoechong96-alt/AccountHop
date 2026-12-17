@@ -19,7 +19,7 @@
 
 第一次使用
   - 现在 ChatGPT 里登录着的账号就是“默认户口”。
-  - 点“添加户口”，起个名字，切过去，在 ChatGPT 里登录另一个账号。之后就可以来回切换了。
+  - 输入名字点“添加”，切过去，在 ChatGPT 里登录另一个账号。之后就可以来回切换了。
 
 它是怎么切换的
   - 切换时会先正常关闭 ChatGPT（等它保存好），再把 ~/Library/Application Support/Codex 整个换成另一个户口的，
@@ -40,3 +40,50 @@
 卸载
   - 先退出切换器（菜单栏图标 → 退出切换器），把「应用程序」里的 AccountHop 拖到废纸篓。
   - 其他户口的登录和数据保存在 ~/Library/Application Support/AccountHop，确定不要了再手动删。
+
+界面语言：跟随系统（中文系统显示中文，其他显示英文），可以在 设置 → 语言 / Language 里改。
+
+==============================================================================
+AccountHop (Mac)
+
+Unofficial tool, not affiliated with OpenAI. Use it only for your own accounts and follow OpenAI's terms of use.
+Provided "as is" under the MIT license (see LICENSE.txt), without warranty.
+
+Switch between accounts in the official ChatGPT desktop app (with Codex) without logging in again.
+One account runs at a time. All accounts share the same Codex history (~/.codex); only the login is swapped.
+The interface follows your system language (Chinese or English); change it in Settings → 语言 / Language.
+
+Pick the right package
+  - Apple silicon (M1/M2/M3/M4…): AccountHop-mac-arm64
+  - Intel: AccountHop-mac-x64
+  (Apple menu → About This Mac: "Chip Apple M…" means Apple silicon, "Intel" means Intel)
+
+Install
+  1. Double-click the zip to unpack it.
+  2. Open Terminal, type "bash " (with a space), drag install-mac.sh from the unpacked folder into the window, press Return.
+     It copies AccountHop to Applications, signs it locally (it is not notarized by Apple) and opens it.
+  3. Later, search "AccountHop" in Launchpad or Spotlight. Its icon sits in the menu bar.
+
+First use
+  - The account currently logged in to ChatGPT becomes the "Default account".
+  - Type a name and click "Add", switch to it, and log in to another account in ChatGPT. Then switch back and forth.
+
+How switching works
+  - ChatGPT is closed normally first (so it can save), then ~/Library/Application Support/Codex is swapped for the
+    other account's copy and the login in ~/.codex/auth.json is swapped, then ChatGPT is opened again.
+  - So opening the official ChatGPT from the Dock or Launchpad uses the account you switched to last.
+  - It will not switch while the VS Code Codex extension or codex in a terminal is open (they use the same login).
+
+Command line (installed by the script)
+  accounthop --list      list accounts and quota
+  accounthop 2           ask to switch to account 2
+  accounthop --doctor    diagnostics
+
+Notes
+  - Each account's login is kept in exactly one place (login tokens refresh, so copied files go stale). Do not copy them by hand.
+  - If Codex stores its login in the keychain (cli_auth_credentials_store is not "file"), AccountHop cannot swap logins and tells you so.
+  - If switching misbehaves: Settings → Diagnostics → Copy, and send it to whoever helps you (paths and process state only, no login data).
+
+Uninstall
+  - Quit AccountHop (menu bar icon → Quit AccountHop) and drag AccountHop from Applications to the Trash.
+  - Other accounts' logins and data stay in ~/Library/Application Support/AccountHop; delete it by hand once you are sure.

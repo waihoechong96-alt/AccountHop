@@ -5,6 +5,8 @@ const os = require('os');
 const path = require('path');
 const { createCodexData, userKey } = require('./codex-data');
 const { createPlatform } = require('./platform');
+const I18N = require('./i18n');
+const { tr } = I18N;
 
 if (process.platform === 'win32') app.setAppUserModelId('AccountHop'); // 通知要靠它对上开始菜单快捷方式
 
@@ -32,7 +34,7 @@ const SWAP = plat.dataMode === 'swap';
 const MARKER = '.accounthop-account'; // swap 模式下写在每个数据目录里：这个目录属于哪个户口
 
 const PALETTE = ['#10a37f', '#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444', '#84cc16'];
-const DEFAULT_SETTINGS = { tray: true, notify: true, autostart: false, takeover: false, shortcut: 'Ctrl+Alt+C' };
+const DEFAULT_SETTINGS = { tray: true, notify: true, autostart: false, takeover: false, shortcut: 'Ctrl+Alt+C', lang: 'auto' };
 const MODS = '(?:CommandOrControl|CmdOrCtrl|Command|Cmd|Control|Ctrl|Alt|Option|AltGr|Shift|Super|Meta)';
 const SHORTCUT_RE = new RegExp(`^(?:${MODS}\\+)+(?:[A-Z0-9]|F(?:[1-9]|1\\d|2[0-4])|Space|Tab|Return|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|Plus|[-=\\[\\];',./\\\\\`])$`, 'i');
 
@@ -48,7 +50,7 @@ const tildify = (p) => (p && p.startsWith(os.homedir()) ? '~' + p.slice(os.homed
 // dataOwner（swap 模式）= 官方数据目录现在属于哪个户口；liveData = 第一次换目录时认定的官方数据目录
 let storeWarning = null;
 function loadStore() {
-  const fresh = { accounts: [{ id: 'default', name: '默认户口' }], lastId: 'default' };
+  const fresh = { accounts: [{ id: 'default', name: '默认户口' }], lastId: 'default', settings: { lang: 'auto' } };
   let text;
   try { text = fs.readFileSync(STORE_FILE, 'utf8'); } catch (e) {
     if (e.code === 'ENOENT') return fresh;
@@ -56,16 +58,24 @@ function loadStore() {
   }
   try {
     const s = JSON.parse(text);
-    if (Array.isArray(s.accounts) && s.accounts.some((a) => a.id === 'default')) return s;
+    if (Array.isArray(s.accounts) && s.accounts.some((a) => a.id === 'default')) {
+      // 从只有中文的旧版本升级上来的：保持中文，不突然跟着系统变成英文
+      if (!s.settings || !('lang' in s.settings)) s.settings = { ...s.settings, lang: 'zh' };
+      return s;
+    }
   } catch {}
   // 文件损坏：备份后再用默认值，绝不静默覆盖。不知道共用登录/数据目录属于谁：记成“没有主人”，
   // 换登录时会把它另存起来，而不是当成默认户口的
   const backup = `${STORE_FILE}.corrupt-${Date.now()}`;
   fs.renameSync(STORE_FILE, backup);
-  storeWarning = `户口列表文件已损坏，已备份为 ${backup}，各户口的数据目录仍在 ${PROFILES_DIR}。`;
+  storeWarning = tr('户口列表文件已损坏，已备份为 {backup}，各户口的数据目录仍在 {dir}。', { backup, dir: PROFILES_DIR });
   return { ...fresh, authOwner: null, dataOwner: null };
 }
 let store = loadStore();
+// 界面语言：设置里选的，或者跟随系统（中文系统用中文，其他用英文）
+const systemLocales = () => [process.env.ACCOUNTHOP_LANG, ...(safe(() => app.getPreferredSystemLanguages(), null) || []), safe(() => app.getLocale(), ''),
+  process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG].filter(Boolean);
+const applyLang = () => I18N.setLang(I18N.resolve(settings().lang, systemLocales()));
 
 // 同步改名：Windows 上杀毒软件、索引服务会短暂占用刚写完/刚被关掉的程序用过的文件，重试一会儿
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -94,7 +104,10 @@ function writeFileAtomic(file, text, mode = 0o644) {
 }
 
 const settings = () => ({ ...DEFAULT_SETTINGS, ...(store.settings || {}) });
-const nameOf = (id) => store.accounts.find((a) => a.id === id)?.name || id;
+applyLang(); // 先按环境变量猜一次；app 准备好后再按系统语言定
+// 默认户口用的是自带的名字时，跟着界面语言显示
+const dispName = (a) => (a.id === 'default' && a.name === '默认户口' ? tr('默认户口') : a.name);
+const nameOf = (id) => { const a = store.accounts.find((x) => x.id === id); return a ? dispName(a) : id; };
 const hasAccount = (id) => store.accounts.some((a) => a.id === id);
 const colorOf = (a) => a.color || PALETTE[Math.max(0, store.accounts.indexOf(a)) % PALETTE.length];
 const profileData = (id) => path.join(PROFILES_DIR, id, 'user-data');
@@ -233,7 +246,7 @@ function swapAuth(target) {
     if (!owner) {
       const keep = path.join(DATA_DIR, `auth-unknown-${now}.json`);
       moveAuth(SHARED_AUTH, keep);
-      warning = `ChatGPT 里登录的账号不属于任何户口，它的登录已保存到 ${keep}。`;
+      warning = tr('ChatGPT 里登录的账号不属于任何户口，它的登录已保存到 {path}。', { path: keep });
     } else {
       owner.login = login || undefined;
       // 这段时间的额度记录都是用这个登录产生的：记到它名下
@@ -253,7 +266,7 @@ function swapAuth(target) {
       moveAuth(SHARED_AUTH, stashOf(owner.id));
     }
   } else if (recorded && recorded.login && !fs.existsSync(stashOf(recorded.id))) {
-    warning = `「${recorded.name}」的登录不见了（可能在 ChatGPT 里退出了登录），下次切到它时需要重新登录。`;
+    warning = tr('「{name}」的登录不见了（可能在 ChatGPT 里退出了登录），下次切到它时需要重新登录。', { name: dispName(recorded) });
     recorded.login = undefined;
   }
   if (fs.existsSync(stashOf(target))) moveAuth(stashOf(target), SHARED_AUTH);
@@ -273,8 +286,8 @@ async function renameRetry(src, dst) {
   for (let i = 0; ; i++) {
     try { fs.renameSync(src, dst); return; } catch (e) {
       if (!['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY'].includes(e.code) || i >= 25) {
-        if (e.code === 'EXDEV') throw new Error('ChatGPT 的数据目录和切换器的数据不在同一个磁盘上，没法切换。');
-        throw new Error(`ChatGPT 的数据目录正在被占用（${e.code}），请确认 ChatGPT 已完全退出后再试。`);
+        if (e.code === 'EXDEV') throw new Error(tr('ChatGPT 的数据目录和切换器的数据不在同一个磁盘上，没法切换。'));
+        throw new Error(tr('ChatGPT 的数据目录正在被占用（{code}），请确认 ChatGPT 已完全退出后再试。', { code: e.code }));
       }
       await sleep(200);
     }
@@ -318,7 +331,7 @@ async function swapData(target) {
     if (known) writeMarker(live, m);
     await renameRetry(live, dest);
     movedOut = { dest, owner: known ? m : null };
-    if (!known) dataWarning = `ChatGPT 的数据目录不属于任何户口，已另存到 ${dest}。`;
+    if (!known) dataWarning = tr('ChatGPT 的数据目录不属于任何户口，已另存到 {path}。', { path: dest });
   }
   saveStore({ ...store, dataOwner: null });
   const src = profileData(target);
@@ -346,7 +359,7 @@ async function swapData(target) {
 const procs = () => plat.scan(); // 可能是一两秒前的结果（界面显示用）
 const freshProcs = () => plat.fresh(); // 现查（做决定用）
 const blockersOf = (sc) => sc.external.map(({ pid, label, canFocus }) => ({ pid, label, canFocus }));
-const externalCodexError = (list) => `${list.map((b) => b.label).join('、')}正在使用当前登录。请先关掉它再切换，否则可能导致需要重新登录。`;
+const externalCodexError = (list) => tr('{who}正在使用当前登录。请先关掉它再切换，否则可能导致需要重新登录。', { who: list.map((b) => b.label).join(tr('、')) });
 
 function readLock(userDataDir) {
   try {
@@ -451,7 +464,7 @@ async function waitRunning(id, launch) {
   const deadline = Date.now() + START_TIMEOUT_MS;
   while (!runningAccounts(await freshProcs()).includes(id)) {
     if (launch.failed) return launch.failed;
-    if (Date.now() > deadline) return `ChatGPT 启动失败：${START_TIMEOUT_MS / 1000} 秒内没有检测到它在运行。`;
+    if (Date.now() > deadline) return tr('ChatGPT 启动失败：{s} 秒内没有检测到它在运行。', { s: START_TIMEOUT_MS / 1000 });
     await sleep(300);
   }
   return null;
@@ -486,10 +499,10 @@ let credCache = { key: '', v: null };
 function credWarning() {
   const f = path.join(SHARED_CODEX_HOME, 'config.toml');
   const st = safe(() => fs.statSync(f));
-  const key = st ? `${st.mtimeMs}:${st.size}` : 'none';
+  const key = st ? `${st.mtimeMs}:${st.size}:${I18N.getLang()}` : I18N.getLang();
   if (credCache.key !== key) {
     const m = st && /^\s*cli_auth_credentials_store\s*=\s*["']?(\w+)/m.exec(safe(() => fs.readFileSync(f, 'utf8'), ''));
-    credCache = { key, v: m && m[1] !== 'file' ? `Codex 设置成把登录存在系统钥匙串里（config.toml 的 cli_auth_credentials_store = "${m[1]}"），切换器只能换 auth.json 文件里的登录。请改成 "file" 后重新登录一次。` : null };
+    credCache = { key, v: m && m[1] !== 'file' ? tr('Codex 设置成把登录存在系统钥匙串里（config.toml 的 cli_auth_credentials_store = "{v}"），切换器只能换 auth.json 文件里的登录。请改成 "file" 后重新登录一次。', { v: m[1] }) : null };
   }
   return credCache.v;
 }
@@ -504,12 +517,12 @@ function snapshot({ light = false } = {}) {
   // 用官方图标/链接打开的 ChatGPT 用的是最后一次切换到的户口的登录，和窗口对不上（只有 arg 模式会这样）
   if (!SWAP && runningIds.length === 1 && runningIds[0] !== 'unknown' && ownerId && runningIds[0] !== ownerId
       && fs.existsSync(SHARED_AUTH) && !fs.existsSync(legacyAuthOf(runningIds[0]))) {
-    mismatch = `现在打开的是「${nameOf(runningIds[0])}」的窗口，但用的是「${nameOf(ownerId)}」的登录（可能是从官方图标打开的）。点「${nameOf(runningIds[0])}」可以换回它自己的登录。`;
+    mismatch = tr('现在打开的是「{a}」的窗口，但用的是「{b}」的登录（可能是从官方图标打开的）。点「{a}」可以换回它自己的登录。', { a: nameOf(runningIds[0]), b: nameOf(ownerId) });
   }
   // swap 模式：上次切换换完数据目录、换登录时失败了
   const dOwner = SWAP ? dataOwnerOf(store) : null;
   if (SWAP && dOwner && ownerId && dOwner !== ownerId && hasAccount(dOwner)) {
-    mismatch = `ChatGPT 的窗口数据是「${nameOf(dOwner)}」的，但登录是「${nameOf(ownerId)}」的（上次切换没完成）。点「${nameOf(dOwner)}」再切换一次可以修好。`;
+    mismatch = tr('ChatGPT 的窗口数据是「{a}」的，但登录是「{b}」的（上次切换没完成）。点「{a}」再切换一次可以修好。', { a: nameOf(dOwner), b: nameOf(ownerId) });
   }
   const live = liveQuota();
   // 当前户口的额度记录每分钟存一次，这样切换器关掉/崩溃也不会丢
@@ -523,7 +536,7 @@ function snapshot({ light = false } = {}) {
     let quota = a.quota ? { ...a.quota, live: false } : null;
     if (a.id === ownerId && live) quota = { ...live, live: true };
     const idleDays = idleDaysOf(a, ownerId, idn);
-    return { id: a.id, name: a.name, color: colorOf(a), plan: idn?.plan || null, loggedIn: !!idn, quota, idleDays, idleWarn: idleDays !== null && idleDays >= IDLE_DAYS };
+    return { id: a.id, name: dispName(a), color: colorOf(a), plan: idn?.plan || null, loggedIn: !!idn, quota, idleDays, idleWarn: idleDays !== null && idleDays >= IDLE_DAYS };
   });
   const { task, unknown } = light ? { task: null, unknown: false } : tasksNow(sc);
   const trayOn = settings().tray;
@@ -547,6 +560,7 @@ function snapshot({ light = false } = {}) {
     shortcutError,
     // 托盘开着却显示不出来时才提示（关掉托盘不算“不可用”）
     trayActive: !trayOn || (!!tray && plat.trayAvailable() !== false),
+    lang: I18N.getLang(),
     platform: { name: plat.name, trayLabel: plat.trayLabel, trayHint: plat.trayHint(), caps: plat.caps, mac: plat.name === 'darwin' },
   };
 }
@@ -555,7 +569,7 @@ function snapshot({ light = false } = {}) {
 // 所有入口（窗口、托盘、命令行、排队、官方图标）共用这一把锁，切换/删除一次只做一个
 let busy = false, operation = null;
 async function runExclusive(fn, op = null) {
-  if (busy) return { ok: false, busy: true, error: '正在处理上一个操作，请稍候' };
+  if (busy) return { ok: false, busy: true, error: tr('正在处理上一个操作，请稍候') };
   busy = true;
   operation = op;
   refreshTraySoon();
@@ -569,7 +583,7 @@ const progress = (data) => {
 
 // 切换到某户口。opts.restart：已在运行也重启（Ctrl+R）；opts.force：关闭超时后用户确认强制结束；opts.interrupt：任务在跑也切
 async function doSwitch(id, opts = {}) {
-  if (!hasAccount(id)) return { ok: false, error: '户口不存在' };
+  if (!hasAccount(id)) return { ok: false, error: tr('户口不存在') };
   await plat.ready();
   if (!plat.installed()) return { ok: false, error: plat.installHint };
   let sc = await freshProcs();
@@ -601,11 +615,11 @@ async function doSwitch(id, opts = {}) {
       const alive = runningAccounts(await freshProcs());
       return { ok: false, timeout: true, from: alive.find((x) => x !== id) || alive[0] || 'unknown', to: id };
     }
-    if (r === 'stuck') return { ok: false, error: '有 ChatGPT 进程无法结束，请手动关闭后再试。' };
+    if (r === 'stuck') return { ok: false, error: tr('有 ChatGPT 进程无法结束，请手动关闭后再试。') };
   }
-  if (!(await stopCodexChildren())) return { ok: false, error: 'ChatGPT 的 Codex 后台进程无法结束，没有切换登录，请稍后再试。' };
+  if (!(await stopCodexChildren())) return { ok: false, error: tr('ChatGPT 的 Codex 后台进程无法结束，没有切换登录，请稍后再试。') };
   sc = await freshProcs();
-  if (sc.chatgpt.length) return { ok: false, error: '切换过程中又有 ChatGPT 被打开了，已停止切换，请再试一次。' };
+  if (sc.chatgpt.length) return { ok: false, error: tr('切换过程中又有 ChatGPT 被打开了，已停止切换，请再试一次。') };
   const b2 = blocked(sc);
   if (b2) return b2;
   // 先换数据目录（Windows 上可能因为文件被占用失败，失败时登录还没动），再换登录
@@ -623,7 +637,7 @@ async function switchFromMain(id, opts = {}, { announce = false, source = 'tray'
   // 拿到锁之后才告诉界面“开始了”，免得打断窗口里正在进行的操作
   const result = await runExclusive(() => { send('external', { stage: 'start', to: id }); return doSwitch(id, opts); }, { phase: 'waiting', from: null, to: id, source });
   const hidden = !win || !win.isVisible();
-  if (result.busy) { if (hidden) notify('没有切换', result.error); return result; }
+  if (result.busy) { if (hidden) notify(tr('没有切换'), result.error); return result; }
   // 排队的切换撞上刚开始的新任务：继续排队等，不打扰用户
   const requeued = source === 'queue' && !!result.task;
   const end = { stage: 'end', to: id, result: requeued ? { ok: false, requeued: true } : result };
@@ -635,8 +649,8 @@ async function switchFromMain(id, opts = {}, { announce = false, source = 'tray'
     return result;
   }
   send('external', end);
-  if (!result.ok && hidden) notify('没有切换', result.error);
-  else if (result.ok && announce) notify('已切换', `现在用的是「${nameOf(id)}」。`);
+  if (!result.ok && hidden) notify(tr('没有切换'), result.error);
+  else if (result.ok && announce) notify(tr('已切换'), tr('现在用的是「{name}」。', { name: nameOf(id) }));
   return result;
 }
 
@@ -656,7 +670,7 @@ async function queueTick() {
     queue.quietSince = null;
     if (t && !queue.stallNotified && now - t.lastWrite > 5 * 60000) {
       queue.stallNotified = true;
-      notify('排队的切换还在等', `Codex 任务「${t.title || '未命名任务'}」5 分钟没有动静了，可能在等你确认。`);
+      notify(tr('排队的切换还在等'), tr('Codex 任务「{title}」5 分钟没有动静了，可能在等你确认。', { title: t.title || tr('未命名任务') }));
     }
     return;
   }
@@ -690,13 +704,13 @@ function checkReminders() {
       const w = q && q[k];
       if (w && w.resetsAt && now >= w.resetsAt && now - w.resetsAt < 3 * DAY && w.used >= 90) {
         // resets_at 在不同记录里会差几秒：按 5 分钟取整去重
-        once(`reset:${a.id}:${w.windowMin}:${Math.round(w.resetsAt / 300000)}`, '额度应该已经恢复', `「${a.name}」的${winLabel(w)}额度已到重置时间，可以切过去用了。`);
+        once(`reset:${a.id}:${w.windowMin}:${Math.round(w.resetsAt / 300000)}`, tr('额度应该已经恢复'), tr('「{name}」的{win}额度已到重置时间，可以切过去用了。', { name: a.name, win: winLabel(w) }));
       }
     }
     if (a.idleWarn) {
       const raw = store.accounts.find((x) => x.id === a.id);
       const idn = identityOf(authFileOf(a.id));
-      once(`idle:${a.id}:${idn?.lastRefresh || raw.lastUsed || 0}`, '有户口很久没用了', `「${a.name}」已经 ${a.idleDays} 天没刷新登录，建议切过去用一次，免得登录过期。`);
+      once(`idle:${a.id}:${idn?.lastRefresh || raw.lastUsed || 0}`, tr('有户口很久没用了'), tr('「{name}」已经 {n} 天没刷新登录，建议切过去用一次，免得登录过期。', { name: a.name, n: a.idleDays }));
     }
   }
   for (const [k, t] of Object.entries(notified)) if (now - t > 30 * DAY) { delete notified[k]; changed = true; }
@@ -726,7 +740,7 @@ function trayIcon(color) {
 const isReset = (w, now = Date.now()) => !!(w && w.resetsAt && now >= w.resetsAt);
 const pct = (w, now = Date.now()) => (!w ? null : isReset(w, now) ? 0 : Math.round(w.used));
 // 按窗口长度命名，不假设 primary 一定是 5 小时
-const winLabel = (w) => (w.windowMin === 300 ? '5 小时' : w.windowMin === 10080 ? '每周' : w.windowMin >= 1440 ? `${Math.round(w.windowMin / 1440)} 天` : `${Math.round(w.windowMin / 60)} 小时`);
+const winLabel = (w) => (w.windowMin === 300 ? tr('5 小时') : w.windowMin === 10080 ? tr('每周') : w.windowMin >= 1440 ? tr('{n} 天', { n: Math.round(w.windowMin / 1440) }) : tr('{n} 小时', { n: Math.round(w.windowMin / 60) }));
 function quotaLabel(q) {
   if (!q) return '';
   return [q.primary, q.secondary].filter(Boolean).map((w) => `${winLabel(w)} ${pct(w)}%`).join(' · ');
@@ -741,7 +755,7 @@ function refreshTray() {
   if (sig === traySig) return;
   traySig = sig;
   tray.setImage(trayIcon(cur?.color));
-  tray.setToolTip(cur ? `当前户口：${cur.name}` : '户口切换 AccountHop');
+  tray.setToolTip(cur ? tr('当前户口：{name}', { name: cur.name }) : tr('户口切换 AccountHop'));
   const items = s.accounts.map((a) => ({
     label: `${a.name}${quotaLabel(a.quota) ? `   ${quotaLabel(a.quota)}` : ''}`,
     type: 'checkbox',
@@ -750,13 +764,13 @@ function refreshTray() {
     click: () => { showWindow(); askSwitch(a.id); }, // 用窗口里同一个确认框（GNOME 常把原生对话框压在后面）
   }));
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: busy ? '正在切换…' : cur ? `当前：${cur.name}` : 'ChatGPT 没在运行', enabled: false },
-    ...(s.queue ? [{ label: `排队中：任务跑完后切到「${nameOf(s.queue.id)}」`, enabled: false }, { label: '取消排队', click: () => { queue = null; refreshTraySoon(); } }] : []),
+    { label: busy ? tr('正在切换…') : cur ? tr('当前：{name}', { name: cur.name }) : tr('ChatGPT 没在运行'), enabled: false },
+    ...(s.queue ? [{ label: tr('排队中：任务跑完后切到「{name}」', { name: nameOf(s.queue.id) }), enabled: false }, { label: tr('取消排队'), click: () => { queue = null; refreshTraySoon(); } }] : []),
     { type: 'separator' },
     ...items,
     { type: 'separator' },
-    { label: '打开切换器', click: showWindow },
-    { label: '退出切换器', click: quitApp },
+    { label: tr('打开切换器'), click: showWindow },
+    { label: tr('退出切换器'), click: quitApp },
   ]));
 }
 let trayKick = null;
@@ -766,7 +780,7 @@ function applyTray() {
   if (settings().tray) {
     if (!tray) {
       tray = new Tray(trayIcon(null));
-      tray.setToolTip('户口切换 AccountHop');
+      tray.setToolTip(tr('户口切换 AccountHop'));
       if (plat.name !== 'darwin') tray.on('click', showWindow); // Mac 上点图标就是打开菜单
       trayTimer = setInterval(() => safe(refreshTray), 5000);
     }
@@ -787,15 +801,15 @@ function applyShortcut() {
   const acc = settings().shortcut;
   if (!acc) return;
   try {
-    if (!globalShortcut.register(acc, toggleWindow)) shortcutError = `${acc} 已被别的程序占用，换一个试试。`;
-  } catch { shortcutError = `快捷键格式不对：${acc}`; }
+    if (!globalShortcut.register(acc, toggleWindow)) shortcutError = tr('{key} 已被别的程序占用，换一个试试。', { key: acc });
+  } catch { shortcutError = tr('快捷键格式不对：{key}', { key: acc }); }
 }
 // 保存前先试一下：格式不对或被占用就不保存
 function tryShortcut(acc) {
-  if (!SHORTCUT_RE.test(acc)) return `快捷键格式不对：${acc}（至少要有一个修饰键加一个普通键）`;
+  if (!SHORTCUT_RE.test(acc)) return tr('快捷键格式不对：{key}（至少要有一个修饰键加一个普通键）', { key: acc });
   globalShortcut.unregisterAll();
   let err = null;
-  try { if (!globalShortcut.register(acc, () => {})) err = `${acc} 已被别的程序占用，换一个试试。`; } catch { err = `快捷键格式不对：${acc}`; }
+  try { if (!globalShortcut.register(acc, () => {})) err = tr('{key} 已被别的程序占用，换一个试试。', { key: acc }); } catch { err = tr('快捷键格式不对：{key}', { key: acc }); }
   globalShortcut.unregisterAll();
   return err;
 }
@@ -803,9 +817,9 @@ function tryShortcut(acc) {
 // 从官方图标/链接打开（Linux 接管官方图标时）：用正在运行的户口（转发链接），没在运行就用当前登录所属的户口
 async function openChatGPT(extra) {
   await plat.ready();
-  if (!plat.installed()) { notify('没有找到 ChatGPT', plat.installHint); return; }
+  if (!plat.installed()) { notify(tr('没有找到 ChatGPT'), plat.installHint); return; }
   for (let i = 0; busy && i < 300; i++) await sleep(200); // 正在切换：等它做完再打开，免得开到错的户口
-  if (busy) { notify('没有打开 ChatGPT', '切换器一直在忙，请稍后再点一次。'); return; }
+  if (busy) { notify(tr('没有打开 ChatGPT'), tr('切换器一直在忙，请稍后再点一次。')); return; }
   const r = await runExclusive(async () => {
     const ids = runningAccounts(await freshProcs());
     const known = ids.filter((x) => x !== 'unknown');
@@ -820,8 +834,8 @@ async function openChatGPT(extra) {
   }, { phase: 'starting', from: null, to: null, source: 'icon' });
   if (r.ask) {
     showWindow();
-    notify('请选一个户口', '当前登录不属于任何户口（或有不认识的 ChatGPT 在运行），请在切换器里选一个户口打开。');
-  } else if (!r.ok) notify('没有打开 ChatGPT', r.error);
+    notify(tr('请选一个户口'), tr('当前登录不属于任何户口（或有不认识的 ChatGPT 在运行），请在切换器里选一个户口打开。'));
+  } else if (!r.ok) notify(tr('没有打开 ChatGPT'), r.error);
 }
 
 // ---------- IPC ----------
@@ -829,13 +843,13 @@ ipcMain.handle('state', () => snapshot());
 
 ipcMain.handle('add', (_e, name) => {
   name = String(name || '').trim().slice(0, 40);
-  if (!name) return { ok: false, error: '名称不能为空' };
-  if (store.accounts.some((a) => a.name === name)) return { ok: false, error: '已有同名户口' };
+  if (!name) return { ok: false, error: tr('名称不能为空') };
+  if (store.accounts.some((a) => a.name === name)) return { ok: false, error: tr('已有同名户口') };
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const used = new Set(store.accounts.map(colorOf));
   const color = PALETTE.find((c) => !used.has(c)) || PALETTE[store.accounts.length % PALETTE.length];
   try { saveStore({ ...store, accounts: [...store.accounts, { id, name, color }] }); } catch (e) {
-    return { ok: false, error: `保存失败：${e.message}` };
+    return { ok: false, error: tr('保存失败：{msg}', { msg: e.message }) };
   }
   refreshTraySoon();
   return { ok: true, id };
@@ -843,12 +857,12 @@ ipcMain.handle('add', (_e, name) => {
 
 ipcMain.handle('rename', (_e, id, name, color) => {
   name = String(name || '').trim().slice(0, 40);
-  if (!name) return { ok: false, error: '名称不能为空' };
-  if (!hasAccount(id)) return { ok: false, error: '户口不存在' };
-  if (store.accounts.some((a) => a.id !== id && a.name === name)) return { ok: false, error: '已有同名户口' };
-  if (color !== undefined && !PALETTE.includes(color)) return { ok: false, error: '颜色不对' };
+  if (!name) return { ok: false, error: tr('名称不能为空') };
+  if (!hasAccount(id)) return { ok: false, error: tr('户口不存在') };
+  if (store.accounts.some((a) => a.id !== id && a.name === name)) return { ok: false, error: tr('已有同名户口') };
+  if (color !== undefined && !PALETTE.includes(color)) return { ok: false, error: tr('颜色不对') };
   try { saveStore({ ...store, accounts: store.accounts.map((a) => (a.id === id ? { ...a, name, ...(color ? { color } : {}) } : a)) }); } catch (e) {
-    return { ok: false, error: `保存失败：${e.message}` };
+    return { ok: false, error: tr('保存失败：{msg}', { msg: e.message }) };
   }
   refreshTraySoon();
   return { ok: true };
@@ -857,7 +871,7 @@ ipcMain.handle('rename', (_e, id, name, color) => {
 ipcMain.handle('switch', (_e, id, opts = {}) => runExclusive(() => doSwitch(id, opts || {}), { phase: 'waiting', from: null, to: id, source: 'window' }));
 
 ipcMain.handle('queueSwitch', (_e, id) => {
-  if (!hasAccount(id)) return { ok: false, error: '户口不存在' };
+  if (!hasAccount(id)) return { ok: false, error: tr('户口不存在') };
   queue = { id, since: Date.now() };
   refreshTraySoon();
   return { ok: true };
@@ -865,8 +879,8 @@ ipcMain.handle('queueSwitch', (_e, id) => {
 ipcMain.handle('cancelQueue', () => { queue = null; refreshTraySoon(); return { ok: true }; });
 
 ipcMain.handle('remove', (_e, id) => runExclusive(async () => {
-  if (id === 'default') return { ok: false, error: '默认户口不能删除' };
-  if (typeof id !== 'string' || !/^[a-z0-9]+$/.test(id) || !hasAccount(id)) return { ok: false, error: '户口不存在' };
+  if (id === 'default') return { ok: false, error: tr('默认户口不能删除') };
+  if (typeof id !== 'string' || !/^[a-z0-9]+$/.test(id) || !hasAccount(id)) return { ok: false, error: tr('户口不存在') };
   await plat.ready(); // Windows：先查到 ChatGPT 装在哪，才知道数据目录在哪
   recoverData();
   const select = procsOf(id);
@@ -874,14 +888,14 @@ ipcMain.handle('remove', (_e, id) => runExclusive(async () => {
     progress({ phase: 'stopping', from: id });
     let r = await stopChatGPT(false, select); // 只关这个户口，不影响其他实例
     if (r === 'timeout') r = await stopChatGPT(true, select); // 数据反正要删，超时直接强制结束
-    if (r !== 'ok') return { ok: false, error: '该户口的 ChatGPT 进程无法结束，未删除任何数据。' };
+    if (r !== 'ok') return { ok: false, error: tr('该户口的 ChatGPT 进程无法结束，未删除任何数据。') };
   }
   const ownsAuth = ownerIdOf(store) === id;
   const ownsData = SWAP && dataOwnerOf(store) === id;
   let dropShared = false;
   if (ownsAuth || ownsData) {
     // 它的登录/数据正在共用位置：确认没有 ChatGPT/Codex 在用（等待期间可能又有人打开了，所以等完再查一次）
-    const inUse = { ok: false, error: '还有 ChatGPT 或 Codex 进程在使用它的登录，请先切换到其他户口再删除。' };
+    const inUse = { ok: false, error: tr('还有 ChatGPT 或 Codex 进程在使用它的登录，请先切换到其他户口再删除。') };
     if ((await allProcs()).length || !(await stopCodexChildren())) return inUse;
     const sc = await freshProcs();
     if (sc.chatgpt.length) return inUse;
@@ -926,14 +940,14 @@ function ukMap() {
 ipcMain.handle('search', (_e, q) => {
   const m = ukMap();
   return safe(() => cd.searchThreads(String(q || '').slice(0, 200), { limit: 50 }), []).map((t) => ({
-    id: t.id, title: t.title || '未命名对话', project: t.cwd ? path.basename(t.cwd) : null, branch: t.branch || null,
+    id: t.id, title: t.title || tr('未命名对话'), project: t.cwd ? path.basename(t.cwd) : null, branch: t.branch || null,
     updatedAt: t.updatedAt, accountId: (t.uk && m.get(t.uk)) || null,
   }));
 });
 ipcMain.handle('relayText', (_e, threadId) => {
-  if (typeof threadId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(threadId)) return { ok: false, error: '无效的对话 ID' };
+  if (typeof threadId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(threadId)) return { ok: false, error: tr('无效的对话 ID') };
   const text = safe(() => cd.relayText(threadId));
-  return text ? { ok: true, text } : { ok: false, error: '没读到这个对话的内容' };
+  return text ? { ok: true, text } : { ok: false, error: tr('没读到这个对话的内容') };
 });
 ipcMain.handle('copyText', async (_e, text) => { await clipboard.writeText(String(text || '').slice(0, 500000)); return { ok: true }; }); // Electron 45 起剪贴板接口是异步的
 ipcMain.handle('stats', () => {
@@ -941,14 +955,14 @@ ipcMain.handle('stats', () => {
   const projects = safe(() => cd.usageByProject({ sinceMs: Date.now() - 7 * DAY }), []).slice(0, 12).map((p) => {
     const byAccount = {};
     for (const [uk, n] of Object.entries(p.byUk || {})) { const k = m.get(uk) || 'other'; byAccount[k] = (byAccount[k] || 0) + n; }
-    return { name: p.cwd ? path.basename(p.cwd) : '（无项目）', cwd: tildify(p.cwd), total: p.total, byAccount };
+    return { name: p.cwd ? path.basename(p.cwd) : tr('（无项目）'), cwd: tildify(p.cwd), total: p.total, byAccount };
   });
   return { projects };
 });
 
 ipcMain.handle('setSetting', (_e, key, value) => {
-  if (typeof key !== 'string' || !Object.hasOwn(DEFAULT_SETTINGS, key)) return { ok: false, error: '没有这个设置' };
-  if (key === 'takeover' && value && !plat.caps.takeover) return { ok: false, error: '这个系统不需要接管官方图标。', settings: settings() };
+  if (typeof key !== 'string' || !Object.hasOwn(DEFAULT_SETTINGS, key)) return { ok: false, error: tr('没有这个设置') };
+  if (key === 'takeover' && value && !plat.caps.takeover) return { ok: false, error: tr('这个系统不需要接管官方图标。'), settings: settings() };
   if (key === 'shortcut') {
     value = String(value || '').slice(0, 60);
     if (value) {
@@ -956,6 +970,8 @@ ipcMain.handle('setSetting', (_e, key, value) => {
       applyShortcut(); // 恢复原来的
       if (err) return { ok: false, error: err, settings: settings(), shortcutError };
     }
+  } else if (key === 'lang') {
+    if (!['auto', 'zh', 'en'].includes(value)) return { ok: false, error: tr('没有这个设置'), settings: settings() };
   } else value = !!value;
   try {
     if (key === 'autostart') plat.setAutostart(value);
@@ -964,15 +980,16 @@ ipcMain.handle('setSetting', (_e, key, value) => {
   saveStore({ ...store, settings: { ...settings(), [key]: value } });
   if (key === 'tray') applyTray();
   if (key === 'shortcut') applyShortcut();
-  return { ok: true, settings: settings(), shortcutError };
+  if (key === 'lang') { applyLang(); refreshTraySoon(); }
+  return { ok: true, settings: settings(), shortcutError, lang: I18N.getLang() };
 });
 // 录快捷键时先停掉全局快捷键，免得按下现在的组合键把窗口藏起来
 ipcMain.handle('shortcutRecording', (_e, on) => { if (on) globalShortcut.unregisterAll(); else applyShortcut(); return { ok: true }; });
 
 ipcMain.handle('focusBlocker', async (_e, pid) => {
   const b = (await freshProcs()).external.find((x) => x.pid === Number(pid));
-  if (!b) return { ok: false, error: '它已经关掉了' };
-  return (await plat.focusProcess(b.pid, b.cwd && path.basename(b.cwd))) ? { ok: true } : { ok: false, error: '没找到它的窗口' };
+  if (!b) return { ok: false, error: tr('它已经关掉了') };
+  return (await plat.focusProcess(b.pid, b.cwd && path.basename(b.cwd))) ? { ok: true } : { ok: false, error: tr('没找到它的窗口') };
 });
 
 // 诊断信息：只有路径、进程号和状态，没有任何登录内容
@@ -980,15 +997,15 @@ function doctorText() {
   const sc = procs();
   const live = liveData();
   const lines = [
-    `户口切换 AccountHop ${app.getVersion()} · ${plat.name} ${os.release()} ${process.arch} · Electron ${process.versions.electron}`,
-    `切换方式：${SWAP ? '整个数据目录换掉' : '每个户口自己的 --user-data-dir'}`,
+    `${tr('户口切换 AccountHop')} ${app.getVersion()} · ${plat.name} ${os.release()} ${process.arch} · Electron ${process.versions.electron}`,
+    tr('切换方式：{m}', { m: SWAP ? tr('整个数据目录换掉') : tr('每个户口自己的 --user-data-dir') }),
     ...plat.doctor(),
-    `官方数据目录：${tildify(live)}（${fs.existsSync(live) ? `存在，标记 ${readMarker(live) || '无'}` : '不存在'}）${store.liveData ? '（已认定）' : ''}`,
-    `Codex 目录：${tildify(SHARED_CODEX_HOME)}；auth.json ${fs.existsSync(SHARED_AUTH) ? '存在' : '不存在'}${credWarning() ? '；登录存在系统钥匙串' : ''}`,
-    `登录属于：${store.authOwner === undefined ? 'default（默认）' : store.authOwner ?? '无'}；数据目录属于：${SWAP ? (store.dataOwner === undefined ? 'default（默认）' : store.dataOwner ?? '无') : '—'}`,
-    `户口：${store.accounts.map((a) => `${a.id}${fs.existsSync(stashOf(a.id)) ? '·有登录' : ''}${fs.existsSync(profileData(a.id)) ? '·有数据' : ''}`).join('，')}`,
-    `进程：ChatGPT ${sc.chatgpt.length} 个（主进程 ${sc.chatgpt.filter((p) => p.main).map((p) => p.pid).join(',') || '无'}），它的 Codex ${sc.codex.length} 个，外部 codex ${sc.external.map((e) => e.label).join('、') || '无'}`,
-    `运行中的户口：${runningAccounts(sc).join(',') || '无'}`,
+    tr('官方数据目录：{path}（{st}）{fixed}', { path: tildify(live), st: fs.existsSync(live) ? tr('存在，标记 {m}', { m: readMarker(live) || tr('无') }) : tr('不存在'), fixed: store.liveData ? tr('（已认定）') : '' }),
+    tr('Codex 目录：{path}；auth.json {st}{kc}', { path: tildify(SHARED_CODEX_HOME), st: fs.existsSync(SHARED_AUTH) ? tr('存在') : tr('不存在'), kc: credWarning() ? tr('；登录存在系统钥匙串') : '' }),
+    tr('登录属于：{a}；数据目录属于：{d}', { a: store.authOwner === undefined ? tr('default（默认）') : store.authOwner ?? tr('无'), d: SWAP ? (store.dataOwner === undefined ? tr('default（默认）') : store.dataOwner ?? tr('无')) : '—' }),
+    tr('户口：{list}', { list: store.accounts.map((a) => `${a.id}${fs.existsSync(stashOf(a.id)) ? tr('·有登录') : ''}${fs.existsSync(profileData(a.id)) ? tr('·有数据') : ''}`).join(tr('，')) }),
+    tr('进程：ChatGPT {n} 个（主进程 {main}），它的 Codex {c} 个，外部 codex {ext}', { n: sc.chatgpt.length, main: sc.chatgpt.filter((p) => p.main).map((p) => p.pid).join(',') || tr('无'), c: sc.codex.length, ext: sc.external.map((e) => e.label).join(tr('、')) || tr('无') }),
+    tr('运行中的户口：{list}', { list: runningAccounts(sc).join(',') || tr('无') }),
   ];
   return lines.join('\n');
 }
@@ -1012,7 +1029,7 @@ function createWindow(show = true) {
     maxWidth: 560,
     minHeight: 420,
     show,
-    title: '户口切换 AccountHop',
+    title: tr('户口切换 AccountHop'),
     backgroundColor: '#111113',
     autoHideMenuBar: true,
     icon: ICON,
@@ -1075,26 +1092,26 @@ const fmtReset = (ms) => {
   if (!ms) return '';
   const d = new Date(ms), now = new Date();
   const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return d.toDateString() === now.toDateString() ? `${hm} 重置` : `${d.getMonth() + 1}/${d.getDate()} ${hm} 重置`;
+  return tr('{t} 重置', { t: d.toDateString() === now.toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}` });
 };
 function printList() {
   const s = snapshot();
   const out = s.accounts.map((a, i) => {
     const q = a.quota;
-    const part = (w) => (w ? `${winLabel(w)} ${pct(w)}%${isReset(w) ? '（应该已重置）' : w.resetsAt ? `（${fmtReset(w.resetsAt)}）` : ''}` : null);
-    const qs = q ? [part(q.primary), part(q.secondary)].filter(Boolean).join(' · ') : '还没有额度记录';
-    const tags = [a.plan && a.plan[0].toUpperCase() + a.plan.slice(1), s.runningIds.includes(a.id) && '运行中', !a.loggedIn && '未登录'].filter(Boolean).join(' · ');
-    return `${s.runningIds.includes(a.id) ? '*' : ' '} ${i + 1}. ${a.name}${tags ? `  [${tags}]` : ''}\n     ${qs}${q && !q.live ? `（记录于 ${new Date(q.at).toLocaleString('zh-CN', { hour12: false })}）` : ''}`;
+    const part = (w) => (w ? `${winLabel(w)} ${pct(w)}%${isReset(w) ? tr('（应该已重置）') : w.resetsAt ? tr('（{x}）', { x: fmtReset(w.resetsAt) }) : ''}` : null);
+    const qs = q ? [part(q.primary), part(q.secondary)].filter(Boolean).join(' · ') : tr('还没有额度记录');
+    const tags = [a.plan && a.plan[0].toUpperCase() + a.plan.slice(1), s.runningIds.includes(a.id) && tr('运行中'), !a.loggedIn && tr('未登录')].filter(Boolean).join(' · ');
+    return `${s.runningIds.includes(a.id) ? '*' : ' '} ${i + 1}. ${a.name}${tags ? `  [${tags}]` : ''}\n     ${qs}${q && !q.live ? tr('（记录于 {t}）', { t: new Date(q.at).toLocaleString(I18N.locale(), { hour12: false }) }) : ''}`;
   });
   process.stdout.write(out.join('\n') + '\n');
 }
-const HELP = `用法：
+const help = () => tr(`用法：
   accounthop            打开切换器
   accounthop 2          弹出切换到第 2 个户口的确认（也可以写户口名字或开头几个字）
   accounthop 2 --yes    直接切换（Codex 正在跑任务时不会切）
   accounthop --list     列出户口、运行状态和额度
   accounthop --doctor   诊断信息（没有任何登录内容）
-`;
+`);
 
 const trayMode = () => !!tray && settings().tray;
 // 处理启动参数（首次启动或第二个实例转来的）
@@ -1108,11 +1125,11 @@ function handleArgs(argv, startup = false) {
   const cli = parseCli(argv);
   if (cli && cli.target) {
     const a = resolveAccount(cli.target);
-    if (!a) { showWindow(); notify('没有这个户口', `找不到「${cli.target}」，用 accounthop --list 看看有哪些。`); return; }
+    if (!a) { showWindow(); notify(tr('没有这个户口'), tr('找不到「{name}」，用 accounthop --list 看看有哪些。', { name: cli.target })); return; }
     if (cli.yes) {
       const t = tasksNow(procs()).task;
       if (t && ownerIdOf(store) !== a.id) {
-        notify('没有切换', `Codex 正在执行「${t.title || '未命名任务'}」，现在切会中断它。去掉 --yes 可以选择跑完再切。`);
+        notify(tr('没有切换'), tr('Codex 正在执行「{title}」，现在切会中断它。去掉 --yes 可以选择跑完再切。', { title: t.title || tr('未命名任务') }));
         leaveSoon();
         return;
       }
@@ -1132,7 +1149,7 @@ if (cliArgs && (cliArgs.list || cliArgs.help || cliArgs.doctor)) {
   // 只读，不需要主实例
   persistQuota = false;
   (async () => {
-    if (cliArgs.help) process.stdout.write(HELP);
+    if (cliArgs.help) process.stdout.write(help());
     else {
       await plat.ready().catch(() => {});
       await freshProcs().catch(() => {});
@@ -1143,7 +1160,7 @@ if (cliArgs && (cliArgs.list || cliArgs.help || cliArgs.doctor)) {
     process.stdout.write('', () => app.exit(0));
   })();
 } else if (!app.requestSingleInstanceLock()) {
-  if (cliArgs && cliArgs.target) process.stdout.write('已交给正在运行的切换器处理。\n');
+  if (cliArgs && cliArgs.target) process.stdout.write(tr('已交给正在运行的切换器处理。') + '\n');
   app.quit();
 } else {
   // 初始化（恢复中断的切换等）完成之前收到的第二次启动先排着，之后按顺序处理
@@ -1152,6 +1169,7 @@ if (cliArgs && (cliArgs.list || cliArgs.help || cliArgs.doctor)) {
   app.on('second-instance', (_e, argv) => { if (initialized) handleArgs(argv); else pendingArgs.push(argv); });
   app.on('activate', () => { if (initialized) showWindow(); }); // Mac：点 Dock 图标
   app.whenReady().then(() => {
+    applyLang();
     if (plat.name === 'darwin') {
       // Mac 的复制/粘贴快捷键要靠应用菜单
       Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));

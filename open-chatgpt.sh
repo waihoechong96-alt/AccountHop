@@ -4,7 +4,7 @@
 D="$(dirname "$(readlink -f "$0")")"
 E="$D/node_modules/electron/dist/electron"
 if [ ! -x "$E" ]; then
-  command -v notify-send >/dev/null 2>&1 && notify-send -i "$D/icon.png" "户口切换 AccountHop" "切换器的程序文件不见了，所以没有打开 ChatGPT。可以重新安装切换器，或直接运行 /usr/lib/chatgpt/ChatGPT。"
+  command -v notify-send >/dev/null 2>&1 && notify-send -i "$D/icon.png" "户口切换 AccountHop" "切换器的程序文件不见了，所以没有打开 ChatGPT。可以重新安装切换器，或直接运行 /usr/lib/chatgpt/ChatGPT。 / AccountHop's files are missing, so ChatGPT was not opened. Reinstall AccountHop, or run /usr/lib/chatgpt/ChatGPT directly."
   exit 1
 fi
 n=$#

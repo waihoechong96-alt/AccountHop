@@ -15,7 +15,7 @@
 
 第一次使用
   - 现在 ChatGPT 里登录着的账号就是“默认户口”。
-  - 点“添加户口”，起个名字，切过去，在 ChatGPT 里登录另一个账号。之后就可以来回切换了。
+  - 输入名字点“添加”，切过去，在 ChatGPT 里登录另一个账号。之后就可以来回切换了。
 
 它是怎么切换的
   - 切换时会先正常关闭 ChatGPT（等它保存好），再把 ChatGPT 的数据文件夹整个换成另一个户口的，
@@ -32,3 +32,42 @@
 卸载
   - 先退出切换器（任务栏右下角图标右键 → 退出切换器），再双击 uninstall.cmd。
   - 其他户口的登录和数据保存在 %APPDATA%\AccountHop，卸载不会删除；确定不要了再手动删。
+
+界面语言：跟随系统（中文系统显示中文，其他显示英文），可以在 设置 → 语言 / Language 里改。
+
+==============================================================================
+AccountHop (Windows)
+
+Unofficial tool, not affiliated with OpenAI. Use it only for your own accounts and follow OpenAI's terms of use.
+Provided "as is" under the MIT license (see LICENSE.txt), without warranty.
+
+Switch between accounts in the official ChatGPT desktop app (with Codex) without logging in again.
+One account runs at a time. All accounts share the same Codex history (%USERPROFILE%\.codex); only the login is swapped.
+The interface follows your system language (Chinese or English); change it in Settings → 语言 / Language.
+
+Install
+  1. Unzip the whole package (right-click → Extract All).
+  2. Double-click install.cmd. It copies AccountHop to %LOCALAPPDATA%\Programs\AccountHop and opens it.
+  3. Later, search "AccountHop" in the Start menu.
+  Windows may ask whether to run install.cmd or say "Windows protected your PC":
+  click "Run", or "More info" → "Run anyway" (the program has no paid code-signing certificate).
+
+First use
+  - The account currently logged in to ChatGPT becomes the "Default account".
+  - Type a name and click "Add", switch to it, and log in to another account in ChatGPT. Then switch back and forth.
+
+How switching works
+  - ChatGPT is closed normally first (so it can save), then ChatGPT's data folder is swapped for the other
+    account's copy and the login in %USERPROFILE%\.codex\auth.json is swapped, then ChatGPT is opened again.
+  - So opening the official ChatGPT from the Start menu uses the account you switched to last.
+  - If ChatGPT only hides in the notification area instead of quitting, AccountHop waits 10 seconds, then asks whether to force it closed.
+  - It will not switch while the VS Code Codex extension or codex in a terminal is open (they use the same login).
+
+Notes
+  - Each account's login is kept in exactly one place (login tokens refresh, so copied files go stale). Do not copy them by hand.
+  - If Codex stores its login in the system credential store (cli_auth_credentials_store is not "file"), AccountHop cannot swap logins and tells you so.
+  - If switching misbehaves: Settings → Diagnostics → Copy, and send it to whoever helps you (paths and process state only, no login data).
+
+Uninstall
+  - Quit AccountHop (right-click its notification area icon → Quit AccountHop), then double-click uninstall.cmd.
+  - Other accounts' logins and data stay in %APPDATA%\AccountHop and are not deleted; delete it by hand once you are sure.

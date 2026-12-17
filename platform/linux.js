@@ -21,6 +21,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFile, execFileSync } = require('child_process');
+const I18N = require('../i18n');
+const { tr } = I18N;
 
 const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
 const realOr = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
@@ -97,8 +99,8 @@ function createPlatform({ codexHome, appDir, icon, selfArgs = [] }) {
       let cwd = null;
       try { cwd = fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
       const editor = /\/\.(vscode|cursor|windsurf)[^/]*\//.exec(exe);
-      const where = cwd && cwd !== os.homedir() ? `${editor ? '项目' : '目录'} ${tildify(cwd)}` : '';
-      const label = editor ? `VS Code 的 Codex 插件${where ? `（${where}）` : ''}` : `终端里的 codex${where ? `（${where}）` : ''}`;
+      const where = cwd && cwd !== os.homedir() ? (editor ? tr('项目 {p}', { p: tildify(cwd) }) : tr('目录 {p}', { p: tildify(cwd) })) : '';
+      const label = (editor ? tr('VS Code 的 Codex 插件') : tr('终端里的 codex')) + (where ? tr('（{x}）', { x: where }) : '');
       const startMs = procStartMs(pid);
       const prev = ext.get(label);
       if (!prev) ext.set(label, { pid: Number(pid), label, cwd, startMs, canFocus: hasXdotool() });
@@ -117,10 +119,10 @@ function createPlatform({ codexHome, appDir, icon, selfArgs = [] }) {
     name: 'linux',
     dataMode: process.env.SWITCHER_DATA_MODE === 'swap' ? 'swap' : 'arg',
     caps: { takeover: true, cli: true, focusBlockers: true },
-    trayLabel: '顶栏',
-    trayHint: () => (trayHost === false ? '未检测到顶栏图标支持，需要启用 GNOME 的 AppIndicator 扩展。' : null),
+    get trayLabel() { return tr('顶栏'); },
+    trayHint: () => (trayHost === false ? tr('未检测到顶栏图标支持，需要启用 GNOME 的 AppIndicator 扩展。') : null),
     trayIcon: { px: 32, scale: 1 },
-    installHint: `未检测到 ChatGPT 桌面版（${CHATGPT_BIN}），请先安装官方 deb 包。安装后会自动检测。`,
+    get installHint() { return tr('未检测到 ChatGPT 桌面版（{bin}），请先安装官方 deb 包。安装后会自动检测。', { bin: CHATGPT_BIN }); },
     ready: async () => {},
     installed: () => { try { fs.accessSync(CHATGPT_BIN, fs.constants.X_OK); return fs.statSync(CHATGPT_BIN).isFile(); } catch { return false; } },
     defaultUserData: () => path.join(CONFIG_HOME, 'Codex'),
@@ -134,9 +136,9 @@ function createPlatform({ codexHome, appDir, icon, selfArgs = [] }) {
       const args = userDataDir ? [`--user-data-dir=${userDataDir}`, ...extra] : [...extra];
       const result = { failed: null };
       const child = spawn(realBin(), args, { env, detached: true, stdio: 'ignore' });
-      child.on('error', (e) => { result.failed = `无法启动 ChatGPT：${e.message}`; });
+      child.on('error', (e) => { result.failed = tr('无法启动 ChatGPT：{msg}', { msg: e.message }); });
       child.on('exit', (code, signal) => {
-        if (code || signal) result.failed = `ChatGPT 启动后立即退出（${signal ? `信号 ${signal}` : `退出码 ${code}`}）`;
+        if (code || signal) result.failed = tr('ChatGPT 启动后立即退出（{why}）', { why: signal ? tr('信号 {s}', { s: signal }) : tr('退出码 {c}', { c: code }) });
       });
       child.unref(); // 关闭切号器不会关掉 ChatGPT
       return result;
@@ -166,20 +168,20 @@ function createPlatform({ codexHome, appDir, icon, selfArgs = [] }) {
     dispose() {},
     setAutostart(on) {
       if (on) {
-        if (existsOrLink(AUTOSTART_FILE) && !ours(AUTOSTART_FILE)) throw new Error(`已经有一个自定义的 ${tildify(AUTOSTART_FILE)}，没有覆盖它。`);
-        writeFileAtomic(AUTOSTART_FILE, ['[Desktop Entry]', 'Type=Application', 'Name=户口切换 AccountHop', 'Comment=开机后在顶栏常驻',
+        if (existsOrLink(AUTOSTART_FILE) && !ours(AUTOSTART_FILE)) throw new Error(tr('已经有一个自定义的 {path}，没有覆盖它。', { path: tildify(AUTOSTART_FILE) }));
+        writeFileAtomic(AUTOSTART_FILE, ['[Desktop Entry]', 'Type=Application', 'Name=户口切换 AccountHop', 'Comment=' + tr('开机后在顶栏常驻'),
           `Exec=${[process.execPath, ...selfArgs].map(desktopQuote).join(' ')} --hidden`, `Icon=${icon}`, 'X-GNOME-Autostart-enabled=true', 'X-GNOME-Autostart-Delay=5', MARK, ''].join('\n'));
       } else if (ours(AUTOSTART_FILE)) fs.unlinkSync(AUTOSTART_FILE);
     },
     setTakeover(on) {
       if (on) {
-        if (existsOrLink(OVERRIDE_FILE) && !ours(OVERRIDE_FILE)) throw new Error(`已经有一个自定义的 ${tildify(OVERRIDE_FILE)}，没有覆盖它。`);
+        if (existsOrLink(OVERRIDE_FILE) && !ours(OVERRIDE_FILE)) throw new Error(tr('已经有一个自定义的 {path}，没有覆盖它。', { path: tildify(OVERRIDE_FILE) }));
         let src = null;
         for (const d of (process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':')) {
           const f = d && path.join(d, 'applications', 'chatgpt.desktop');
           if (f && path.resolve(f) !== path.resolve(OVERRIDE_FILE) && fs.existsSync(f)) { src = f; break; }
         }
-        if (!src) throw new Error('没找到官方 ChatGPT 的启动图标文件（chatgpt.desktop）。');
+        if (!src) throw new Error(tr('没找到官方 ChatGPT 的启动图标文件（chatgpt.desktop）。'));
         const script = desktopQuote(path.join(appDir, 'open-chatgpt.sh'));
         const text = fs.readFileSync(src, 'utf8').split('\n')
           .filter((l) => !/^DBusActivatable=/.test(l)) // D-Bus 激活会绕过 Exec
@@ -192,9 +194,9 @@ function createPlatform({ codexHome, appDir, icon, selfArgs = [] }) {
     },
     doctor() {
       return [
-        `ChatGPT 程序：${CHATGPT_BIN}${fs.existsSync(CHATGPT_BIN) ? '' : '（不存在）'}`,
-        `Codex 后台程序目录：${codexChildDir() || '（没找到）'}`,
-        `顶栏图标：${trayHost === null ? '不确定' : trayHost ? '可用' : '不可用'}；xdotool：${hasXdotool() ? '有' : '没有'}`,
+        tr('ChatGPT 程序：{path}{st}', { path: CHATGPT_BIN, st: fs.existsSync(CHATGPT_BIN) ? '' : tr('（不存在）') }),
+        tr('Codex 后台程序目录：{path}', { path: codexChildDir() || tr('（没找到）') }),
+        tr('顶栏图标：{t}；xdotool：{x}', { t: trayHost === null ? tr('不确定') : trayHost ? tr('可用') : tr('不可用'), x: hasXdotool() ? tr('有') : tr('没有') }),
       ];
     },
   };

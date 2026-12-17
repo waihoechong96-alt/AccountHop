@@ -5,6 +5,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
+const I18N = require('../i18n');
+const { tr } = I18N;
 
 const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
 const realOr = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
@@ -114,8 +116,8 @@ function createPlatform({ codexHome, selfArgs = [] }) {
       if (realOr(codexHomeOf(p)) !== shared) continue;
       const cwd = cwdOf(p);
       const editor = /\/\.(vscode|cursor|windsurf)[^/]*\//.exec(p.exe);
-      const where = cwd && cwd !== HOME ? `${editor ? '项目' : '目录'} ${tildify(cwd)}` : '';
-      const label = editor ? `VS Code 的 Codex 插件${where ? `（${where}）` : ''}` : `终端里的 codex${where ? `（${where}）` : ''}`;
+      const where = cwd && cwd !== HOME ? (editor ? tr('项目 {p}', { p: tildify(cwd) }) : tr('目录 {p}', { p: tildify(cwd) })) : '';
+      const label = (editor ? tr('VS Code 的 Codex 插件') : tr('终端里的 codex')) + (where ? tr('（{x}）', { x: where }) : '');
       const prev = ext.get(label);
       if (!prev) ext.set(label, { pid: p.pid, label, cwd, startMs: p.startMs, canFocus: false });
       else if (p.startMs && (!prev.startMs || p.startMs < prev.startMs)) prev.startMs = p.startMs;
@@ -130,10 +132,10 @@ function createPlatform({ codexHome, selfArgs = [] }) {
   const openApp = (extra = []) => {
     const a = getApp();
     const result = { failed: null };
-    if (!a) { result.failed = '没有找到 ChatGPT.app'; return result; }
+    if (!a) { result.failed = tr('没有找到 ChatGPT.app'); return result; }
     const child = spawn('open', ['-a', a.appPath, ...(extra.length ? ['--args', ...extra] : [])], { detached: true, stdio: 'ignore' });
-    child.on('error', (e) => { result.failed = `无法启动 ChatGPT：${e.message}`; });
-    child.on('exit', (code) => { if (code) result.failed = `无法启动 ChatGPT（open 退出码 ${code}）`; });
+    child.on('error', (e) => { result.failed = tr('无法启动 ChatGPT：{msg}', { msg: e.message }); });
+    child.on('exit', (code) => { if (code) result.failed = tr('无法启动 ChatGPT（open 退出码 {code}）', { code }); });
     child.unref();
     return result;
   };
@@ -144,10 +146,10 @@ function createPlatform({ codexHome, selfArgs = [] }) {
     name: 'darwin',
     dataMode: 'swap',
     caps: { takeover: false, cli: true, focusBlockers: false },
-    trayLabel: '菜单栏',
+    get trayLabel() { return tr('菜单栏'); },
     trayHint: () => null,
     trayIcon: { px: 36, scale: 2 },
-    installHint: '未检测到 ChatGPT 桌面版（/Applications/ChatGPT.app），请先从 chatgpt.com 下载安装。安装后会自动检测。',
+    get installHint() { return tr('未检测到 ChatGPT 桌面版（/Applications/ChatGPT.app），请先从 chatgpt.com 下载安装。安装后会自动检测。'); },
     installed: () => !!getApp(),
     ready: async () => {},
     defaultUserData: () => process.env.CHATGPT_USER_DATA || path.join(APP_SUPPORT, 'Codex'),
@@ -167,7 +169,7 @@ function createPlatform({ codexHome, selfArgs = [] }) {
     setAutostart(on) {
       const isOurs = safe(() => fs.readFileSync(AGENT_FILE, 'utf8').split('\n').some((l) => l.trim() === MARK_LINE), false);
       if (!on) { if (isOurs) fs.unlinkSync(AGENT_FILE); return; }
-      if (fs.existsSync(AGENT_FILE) && !isOurs) throw new Error(`已经有一个自定义的 ${tildify(AGENT_FILE)}，没有覆盖它。`);
+      if (fs.existsSync(AGENT_FILE) && !isOurs) throw new Error(tr('已经有一个自定义的 {path}，没有覆盖它。', { path: tildify(AGENT_FILE) }));
       const b = selfBundle();
       const prog = b ? ['/usr/bin/open', '-g', '-a', b, '--args', '--hidden'] : [process.execPath, ...selfArgs, '--hidden']; // -g：开机时不抢焦点
       const text = ['<?xml version="1.0" encoding="UTF-8"?>',
@@ -184,14 +186,14 @@ function createPlatform({ codexHome, selfArgs = [] }) {
       fs.writeFileSync(tmp, text, { mode: 0o644 });
       fs.renameSync(tmp, AGENT_FILE);
     },
-    setTakeover() { throw new Error('Mac 上不需要：切换时整个数据目录都换掉了，从官方图标打开也是对的户口。'); },
+    setTakeover() { throw new Error(tr('Mac 上不需要：切换时整个数据目录都换掉了，从官方图标打开也是对的户口。')); },
     doctor() {
       const a = getApp();
       const others = safe(() => fs.readdirSync(APP_SUPPORT).filter((n) => /codex|chatgpt/i.test(n)), []);
       return [
-        `ChatGPT.app：${a ? `${tildify(a.appPath)}（主程序 ${path.basename(a.exe)}）` : '没找到'}`,
-        `Application Support 里相关的目录：${others.join('、') || '（无）'}`,
-        `切换器自己：${selfBundle() ? tildify(selfBundle()) : process.execPath}`,
+        tr('ChatGPT.app：{v}', { v: a ? tr('{path}（主程序 {exe}）', { path: tildify(a.appPath), exe: path.basename(a.exe) }) : tr('没找到') }),
+        tr('Application Support 里相关的目录：{list}', { list: others.join(tr('、')) || tr('（无）') }),
+        tr('切换器自己：{path}', { path: selfBundle() ? tildify(selfBundle()) : process.execPath }),
       ];
     },
   };

@@ -4,6 +4,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const I18N = require('../i18n');
+const { tr } = I18N;
 const { spawn, execFile } = require('child_process');
 
 const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
@@ -107,7 +109,7 @@ function classify(list, app, appCodex = new Set()) {
     }
     // 看不到别的进程的环境变量和工作目录：凡是 codex 都当作在用同一个登录（宁可多拦）
     const editor = /\\\.(vscode|cursor|windsurf)[^\\]*\\/i.test(p.exe || '');
-    const label = editor ? 'VS Code 的 Codex 插件' : '终端里的 codex';
+    const label = editor ? tr('VS Code 的 Codex 插件') : tr('终端里的 codex');
     const prev = ext.get(label);
     if (!prev) ext.set(label, { pid: p.pid, label, cwd: null, startMs, canFocus: false });
     else if (startMs && (!prev.startMs || startMs < prev.startMs)) prev.startMs = startMs;
@@ -148,8 +150,8 @@ function createPlatform({ appDir, selfArgs = [] }) {
       }
     });
     const dead = (e) => {
-      if (child === c) { child = null; psError = e?.message || 'PowerShell 退出了'; }
-      failAll('查询进程的 PowerShell 退出了', c);
+      if (child === c) { child = null; psError = e?.message || tr('PowerShell 退出了'); }
+      failAll(tr('查询进程的 PowerShell 退出了'), c);
     };
     c.on('error', dead);
     c.on('exit', () => dead());
@@ -165,8 +167,8 @@ function createPlatform({ appDir, selfArgs = [] }) {
         // 卡住了：这个 PowerShell 不要了，下次重开一个
         if (child === c) child = null;
         safe(() => c.kill());
-        psError = '查询进程超时';
-        failAll('查询进程超时', c);
+        psError = tr('查询进程超时');
+        failAll(tr('查询进程超时'), c);
       }, timeout);
       waiting.set(id, w);
       c.stdin.write(`${id}|${cmd}\n`);
@@ -194,7 +196,7 @@ function createPlatform({ appDir, selfArgs = [] }) {
     pending = (async () => {
       const name = appInfo && appInfo.exe ? path.win32.basename(appInfo.exe) : 'ChatGPT.exe';
       const list = await ask(`procs|${name}`);
-      if (!Array.isArray(list)) throw new Error(`查询进程出错：${(list && list.error) || '回答格式不对'}`);
+      if (!Array.isArray(list)) throw new Error(tr('查询进程出错：{e}', { e: (list && list.error) || tr('回答格式不对') }));
       if (appCodex.size > 200) appCodex.clear();
       cache = { ...classify(list, appInfo, appCodex), at: Date.now() };
       psError = null;
@@ -207,7 +209,7 @@ function createPlatform({ appDir, selfArgs = [] }) {
   const launchApp = (extra = []) => {
     const result = { failed: null };
     const a = appInfo;
-    if (!a) { result.failed = '没有找到 ChatGPT 桌面版'; return result; }
+    if (!a) { result.failed = tr('没有找到 ChatGPT 桌面版'); return result; }
     let child;
     if (a.family) {
       // 用开始菜单同样的方式启动（带着商店应用的身份），参数传不过去
@@ -215,9 +217,9 @@ function createPlatform({ appDir, selfArgs = [] }) {
       child = spawn('explorer.exe', [`shell:AppsFolder\\${a.family}!${id}`], { detached: true, stdio: 'ignore', windowsHide: true });
     } else {
       child = spawn(a.exe, extra, { detached: true, stdio: 'ignore' });
-      child.on('exit', (code) => { if (code) result.failed = `ChatGPT 启动后立即退出（退出码 ${code}）`; });
+      child.on('exit', (code) => { if (code) result.failed = tr('ChatGPT 启动后立即退出（{why}）', { why: tr('退出码 {c}', { c: code }) }); });
     }
-    child.on('error', (e) => { result.failed = `无法启动 ChatGPT：${e.message}`; });
+    child.on('error', (e) => { result.failed = tr('无法启动 ChatGPT：{msg}', { msg: e.message }); });
     child.unref();
     return result;
   };
@@ -236,22 +238,22 @@ function createPlatform({ appDir, selfArgs = [] }) {
     name: 'win32',
     dataMode: 'swap',
     caps: { takeover: false, cli: false, focusBlockers: false },
-    trayLabel: '任务栏右下角',
+    get trayLabel() { return tr('任务栏右下角'); },
     trayHint: () => null,
     trayIcon: { px: 32, scale: 2 },
-    installHint: '未检测到 ChatGPT 桌面版，请先从 Microsoft Store 或 chatgpt.com 安装。安装后会自动检测。',
+    get installHint() { return tr('未检测到 ChatGPT 桌面版，请先从 Microsoft Store 或 chatgpt.com 安装。安装后会自动检测。'); },
     installed: () => appInfo !== null,
     // 切换前调用：没查到安装信息就不能确定数据目录在哪，宁可不切
     async ready() {
       if (appInfo === undefined || (appInfo === null && Date.now() - appAt > 30000) || Date.now() - appAt > 300000) await refreshApp();
-      if (appInfo === undefined) throw new Error(`还没查到 ChatGPT 的安装信息（${psError || 'PowerShell 没有回答'}），请稍后再试。`);
+      if (appInfo === undefined) throw new Error(tr('还没查到 ChatGPT 的安装信息（{why}），请稍后再试。', { why: psError || tr('PowerShell 没有回答') }));
     },
     // 两个候选数据目录都在：商店版可能把两处叠在一起读，只换一处会串号。先不切，等确认
     dataConflict() {
       if (process.env.CHATGPT_USER_DATA || !appInfo || !appInfo.family) return null;
       const both = userDataCandidates().filter((d) => fs.existsSync(path.join(d, 'Local State')));
       if (both.length < 2) return null;
-      return `发现两个 ChatGPT 数据目录（${both.map(tildify).join('、')}），暂时不能安全地切换。请在设置 → 诊断信息里复制内容发给帮你排查的人。`;
+      return tr('发现两个 ChatGPT 数据目录（{list}），暂时不能安全地切换。请在设置 → 诊断信息里复制内容发给帮你排查的人。', { list: both.map(tildify).join(tr('、')) });
     },
     // 最近被 ChatGPT 写过的那个（主核心第一次换目录时会记住它，之后不再猜）
     defaultUserData() {
@@ -297,14 +299,14 @@ function createPlatform({ appDir, selfArgs = [] }) {
     setAutostart(on) {
       eapp.setLoginItemSettings({ openAtLogin: !!on, name: AUMID, path: process.execPath, args: [...selfArgs, '--hidden'] });
     },
-    setTakeover() { throw new Error('Windows 上不需要：切换时整个数据目录都换掉了，从官方图标打开也是对的户口。'); },
+    setTakeover() { throw new Error(tr('Windows 上不需要：切换时整个数据目录都换掉了，从官方图标打开也是对的户口。')); },
     doctor() {
       const a = appInfo;
       return [
-        `ChatGPT：${a === undefined ? '还在检测' : a === null ? '没找到' : `${a.name || ''} ${a.version || ''}`.trim() || a.exe}`,
-        a ? `  包：${a.family || '（不是商店版）'}；应用 ID：${(a.appIds || []).join(', ') || '（无）'}；程序：${a.exe}` : '',
-        `数据目录候选：${userDataCandidates().map((d) => `${tildify(d)}（${fs.existsSync(d) ? (localStateMtime(d) ? `最近写入 ${new Date(localStateMtime(d)).toLocaleString('zh-CN', { hour12: false })}` : '存在') : '不存在'}）`).join('；')}`,
-        `进程查询：${psError ? `出错 ${psError}` : cache.at ? `正常（${new Date(cache.at).toLocaleTimeString('zh-CN', { hour12: false })}）` : '还没查过'}`,
+        tr('ChatGPT：{v}', { v: a === undefined ? tr('还在检测') : a === null ? tr('没找到') : `${a.name || ''} ${a.version || ''}`.trim() || a.exe }),
+        a ? tr('  包：{f}；应用 ID：{ids}；程序：{exe}', { f: a.family || tr('（不是商店版）'), ids: (a.appIds || []).join(', ') || tr('（无）'), exe: a.exe }) : '',
+        tr('数据目录候选：{list}', { list: userDataCandidates().map((d) => `${tildify(d)}${tr('（{x}）', { x: fs.existsSync(d) ? (localStateMtime(d) ? tr('最近写入 {t}', { t: new Date(localStateMtime(d)).toLocaleString(I18N.locale(), { hour12: false }) }) : tr('存在')) : tr('不存在') })}`).join(tr('；')) }),
+        tr('进程查询：{v}', { v: psError ? tr('出错 {e}', { e: psError }) : cache.at ? tr('正常（{t}）', { t: new Date(cache.at).toLocaleTimeString(I18N.locale(), { hour12: false }) }) : tr('还没查过') }),
       ].filter(Boolean);
     },
   };

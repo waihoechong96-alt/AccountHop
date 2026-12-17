@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { pathToFileURL } = require('node:url');
+const { tr } = require('./i18n');
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 const QUOTA_SKEW_MS = 2000;
@@ -272,7 +273,7 @@ function messageText(line, maxChars) {
     }
     text = text.slice(0, end);
   }
-  return `### ${p.role === 'user' ? '用户' : '助手'}\n\n${text}`;
+  return `### ${p.role === 'user' ? tr('用户') : tr('助手')}\n\n${text}`;
 }
 
 function readRelay(home, thread, maxMessages, maxChars) {
@@ -295,8 +296,8 @@ function readRelay(home, thread, maxMessages, maxChars) {
   }
   if (!messages.length) return null;
   return [
-    `# ${thread.title || '对话接力'}`,
-    `- 项目目录：${thread.cwd || '—'}\n- 分支：${thread.git_branch || '—'}`,
+    `# ${thread.title || tr('对话接力')}`,
+    tr('- 项目目录：{cwd}\n- 分支：{branch}', { cwd: thread.cwd || '—', branch: thread.git_branch || '—' }),
     ...messages.reverse(),
   ].join('\n\n');
 }
